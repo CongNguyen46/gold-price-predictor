@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Gold price forecasting with honest baselines and live forecasts."
 readme = "README.md"
 authors = [
-    { name = "Bao Bao", email = "cong.b.nguyen-1@student.uts.edu.au" }
+    { name = "Bao Bao" }
 ]
 requires-python = ">=3.12"
 dependencies = [
