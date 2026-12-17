@@ -6,9 +6,9 @@ Not financial advice.
 
 ## Live dashboard
 
-https://<user>.github.io/gold-price-predictor/
+https://congnguyen46.github.io/gold-price-predictor/
 
-(Placeholder: replace `<user>` with the GitHub account that hosts the repo.)
+(Live once the first daily run has deployed.)
 
 ## How it works
 
