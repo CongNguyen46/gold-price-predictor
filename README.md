@@ -33,7 +33,7 @@ Filled in by the backtest workflow.
 - Run 5 models (naive, drift, linear, ridge, LightGBM) to forecast the next day.
 - Append each forecast to a hash-chained log (`data/forecasts/forecasts.csv`).
 - Score past forecasts against what actually happened (`data/forecasts/scores.csv`).
-- Backtest every model with a walk-forward test from 2020 on: refit on an expanding window every 21 trading days, then predict the days until the next refit. Each model is compared with naive using a Diebold-Mariano test. The champion is the model with the lowest MAE ratio against naive over the last 2 years; if none beats naive, the report says so plainly (`reports/backtest/`).
+- Backtest every model with a walk-forward test from 2020 on: refit on an expanding window every 21 trading days, then predict the days until the next refit. Each model is compared with naive using a Diebold-Mariano test. Naive and drift are baselines, not eligible to be champion. The champion is the eligible model (linear, ridge or LightGBM) with the lowest MAE ratio against naive over the last 2 years; if none beats naive, the report says so plainly, and also says whether a baseline does (`reports/backtest/`).
 - Retrain the live models every Saturday (`retrain` workflow) and use the champion as the headline model.
 - Render a static site from the log and scores, published with GitHub Pages, and refresh the "Latest forecast" section of this README with a static chart (`docs/forecast-chart.svg`).
 

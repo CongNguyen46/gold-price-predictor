@@ -124,6 +124,7 @@ def test_site_renders_leaderboard(tmp_path, prices, log, cfg, empty_scores):
     assert "Live track record" in html
     assert "ridge" in html
     assert "No scored forecasts yet" not in html
+    assert "<td>0.900</td>" in html  # ratios to 3 decimals, as in the backtest
 
 
 def test_site_renders_with_empty_log(
@@ -202,7 +203,10 @@ def test_site_backtest_section_when_nothing_beats_naive(
         )
     )
     assert "<h2>Backtest</h2>" in html
-    assert "No model beats the naive" in html
+    assert "No eligible model beats the naive" in html
+    assert "No model beats" not in html
+    assert "<th>DM p-value vs naive (direction)</th>" in html
+    assert "<td>1.050</td><td>0.230 (worse)</td>" in html
     assert "<strong>lgbm</strong>" in html
     assert "**" not in html
     assert "<td>naive</td>" in html and "<td>lgbm</td>" in html

@@ -61,8 +61,8 @@ def test_section_table_formats_metrics_and_missing_values():
         columns=SUMMARY_COLUMNS,
     )  # fmt: skip
     md = render_section(HEADLINE, summary, SITE, CHART)
-    assert "| ridge | 3 | 12.35 | 15.00 | 0.33% | 0.90 | 67% |" in md
-    assert "| naive | 3 | 13.00 | 16.00 | 0.35% | 1.00 | \u2014 |" in md
+    assert "| ridge | 3 | 12.35 | 15.00 | 0.33% | 0.900 | 67% |" in md
+    assert "| naive | 3 | 13.00 | 16.00 | 0.35% | 1.000 | \u2014 |" in md
     assert "No scored forecasts yet." not in md
 
 

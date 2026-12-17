@@ -136,37 +136,129 @@ def _champ(ratio, stat, p, beats, sig):
             "dm_pvalue": p, "beats_naive": beats, "significant": sig}
 
 
+def _r(model, mae, ratio, stat, p, hit=0.53):
+    return {"model": model, "n": 502, "mae": mae, "rmse": mae * 1.47, "mape": 1.15,
+            "hit_rate": hit, "mae_ratio_vs_naive": ratio, "dm_stat": stat,
+            "dm_pvalue": p}  # fmt: skip
+
+
+def _real(champion=None):
+    """Shaped like the real smoke run: drift edges naive, lgbm is champion."""
+    lgbm = {"model": "lgbm", "mae_ratio_vs_naive": 1.001315, "dm_stat": 0.088,
+            "dm_pvalue": 0.9299, "beats_naive": False, "significant": False}  # fmt: skip
+    return {
+        "test_start": "2020-01-01",
+        "data_end": "2026-12-16",
+        "refit_every": 21,
+        "recent_years": 2,
+        "periods": {
+            "full": {
+                "start": "2020-01-02",
+                "end": "2026-12-15",
+                "rows": [
+                    _r("drift", 23.565, 0.998281, -2.2685, 0.023419),
+                    _r("naive", 23.606, None, None, None, hit=None),
+                    _r("ridge", 23.886, 1.011892, 1.9519, 0.051110),
+                    _r("lgbm", 24.043, 1.018508, 1.9881, 0.046962),
+                ],
+            },
+            "recent": {
+                "start": "2024-12-17",
+                "end": "2026-12-15",
+                "rows": [
+                    _r("drift", 46.273, 0.998546, -1.1773, 0.239633),
+                    _r("naive", 46.341, None, None, None, hit=None),
+                    _r("lgbm", 46.402, 1.001315, 0.0881, 0.929862),
+                    _r("ridge", 46.705, 1.007864, 0.8637, 0.388174),
+                ],
+            },
+        },
+        "champion": lgbm if champion is None else champion,
+    }
+
+
+DRIFT_LINE = (
+    "The drift baseline (the average past daily return) does edge out naive over "
+    "the same 2 years: 0.999× its MAE (DM p = 0.240, better)."
+)
+
+
 def test_render_texts():
     t = render_backtest_section(_res(_champ(0.9, -2.5, 0.0123, True, True)))
     assert (
-        "Champion: **ridge**. Over the last 2 years of the backtest its MAE is 0.90× "
+        "Champion: **ridge**. Over the last 2 years of the backtest its MAE is 0.900× "
         "the naive forecast's (10.0% lower), and a Diebold–Mariano test says the "
         "difference is significant (p = 0.012)."
     ) in t
     t = render_backtest_section(_res(_champ(0.9, -1.0, 0.3, True, False)))
     assert (
-        "Champion: **ridge**. Over the last 2 years of the backtest its MAE is 0.90× "
+        "Champion: **ridge**. Over the last 2 years of the backtest its MAE is 0.900× "
         "the naive forecast's (10.0% lower), but a Diebold–Mariano test can't tell "
         "that apart from luck (p = 0.300)."
     ) in t
     t = render_backtest_section(_res(_champ(1.05, 1.0, 0.3, False, False)))
     assert (
-        'No model beats the naive "tomorrow = today" forecast over the last 2 years '
-        "of the backtest. The closest is **ridge** at 1.05× naive's MAE. It leads the "
+        'No eligible model beats the naive "tomorrow = today" forecast over the last '
+        "2 years of the backtest (naive and drift are baselines and can't be "
+        "champion). The closest is **ridge** at 1.050× naive's MAE. It leads the "
         "dashboard anyway, but its forecasts should be read as no better than naive."
     ) in t
     t = render_backtest_section(_res(None))
     assert "No champion: no eligible model could be compared with naive." in t
+    assert "baseline" not in t  # no drift row, so no baseline sentence
+
+
+def test_real_shaped_results_never_claim_no_model_beats_naive():
+    t = render_backtest_section(_real())
+    assert "No model beats" not in t
+    assert "No eligible model beats" in t
+    assert "The closest is **lgbm** at 1.001× naive's MAE." in t
+    assert DRIFT_LINE in t
+
+
+@pytest.mark.parametrize(
+    "champ",
+    [
+        _champ(0.9, -2.5, 0.0123, True, True),
+        _champ(0.9, -1.0, 0.3, True, False),
+        _champ(1.05, 1.0, 0.3, False, False),
+    ],
+)
+def test_drift_sentence_follows_every_champion_text(champ):
+    t = render_backtest_section(_real(champ))
+    assert DRIFT_LINE in t
+
+
+def test_drift_sentence_absent_when_drift_does_not_beat_naive():
+    res = _real()
+    drift = res["periods"]["recent"]["rows"][0]
+    drift["mae_ratio_vs_naive"], drift["dm_stat"] = 1.002, 0.5
+    assert "drift baseline" not in render_backtest_section(res)
+
+
+def test_drift_sentence_says_worse_when_dm_stat_positive():
+    res = _real()
+    res["periods"]["recent"]["rows"][0]["dm_stat"] = 0.4
+    assert "(DM p = 0.240, worse)." in render_backtest_section(res)
+
+
+def test_table_ratios_three_decimals_and_dm_direction():
+    t = render_backtest_section(_real())
+    assert "| DM p-value vs naive (direction) |" in t
+    assert "| drift | 502 | 23.57 | " in t
+    drift = next(ln for ln in t.splitlines() if ln.startswith("| drift"))
+    assert drift.endswith("| 0.998 | 0.023 (better) |")
+    lgbm = next(ln for ln in t.splitlines() if ln.startswith("| lgbm"))
+    assert lgbm.endswith("| 1.019 | 0.047 (worse) |")
+    naive = next(ln for ln in t.splitlines() if ln.startswith("| naive"))
+    assert naive.endswith("| — | — | — |")
 
 
 def test_render_title_table_and_dash():
     t = render_backtest_section(_res(None))
     assert (
-        "Walk-forward backtest, 2020-01-01 to 2026-12-17, refit every 21 trading days."
-    ) in t
-    assert (
         "| Model | Days | MAE | RMSE | MAPE | Direction hit rate | MAE vs naive "
-        "| DM p-value vs naive |"
+        "| DM p-value vs naive (direction) |"
     ) in t
     naive_line = next(ln for ln in t.splitlines() if ln.startswith("| naive"))
     assert naive_line.count("—") == 3

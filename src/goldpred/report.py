@@ -85,21 +85,87 @@ def _clean(obj):
     return obj
 
 
+# What each baseline forecasts, for the sentence that says a baseline beats naive.
+_BASELINE_DESCRIPTIONS = {"drift": "the average past daily return"}
+
+COLUMNS = (
+    "Model", "Days", "MAE", "RMSE", "MAPE", "Direction hit rate", "MAE vs naive",
+    "DM p-value vs naive (direction)",
+)  # fmt: skip
+
+
+def _num(value) -> float | None:
+    """The value as a finite float, or None."""
+    try:
+        x = float(value)
+    except (TypeError, ValueError):
+        return None
+    return x if math.isfinite(x) else None
+
+
+def _ratio(value) -> str:
+    return _fmt(value, ".3f")
+
+
+def _direction(stat) -> str:
+    """Which side of naive a DM statistic puts the model on (loss = model - naive)."""
+    x = _num(stat)
+    if x is None or x == 0:
+        return ""
+    return "better" if x < 0 else "worse"
+
+
+def _dm_cell(p, stat) -> str:
+    text = _fmt(p, ".3f")
+    side = _direction(stat)
+    return f"{text} ({side})" if text != "\u2014" and side else text
+
+
+def _baseline_text(results: dict) -> str:
+    """Sentences for any non-naive baseline that beats naive over the recent period."""
+    y = results["recent_years"]
+    recent = results.get("periods", {}).get("recent", {})
+    out = []
+    for row in recent.get("rows", []):
+        name = row["model"]
+        ratio = _num(row["mae_ratio_vs_naive"])
+        if name not in _NOT_ELIGIBLE or name == "naive" or ratio is None or ratio >= 1:
+            continue
+        desc = _BASELINE_DESCRIPTIONS.get(name)
+        label = f"The {name} baseline" + (f" ({desc})" if desc else "")
+        text = (
+            f"{label} does edge out naive over the same {y} years: "
+            f"{_ratio(ratio)}× its MAE"
+        )
+        p = _num(row["dm_pvalue"])
+        if p is not None:
+            side = "better" if (_num(row["dm_stat"]) or 0) < 0 else "worse"
+            text += f" (DM p = {p:.3f}, {side})"
+        out.append(text + ".")
+    return " ".join(out)
+
+
 def _champion_text(results: dict) -> str:
+    text = _champion_core(results)
+    extra = _baseline_text(results)
+    return f"{text} {extra}" if extra else text
+
+
+def _champion_core(results: dict) -> str:
     champ = results.get("champion")
     if not champ:
         return "No champion: no eligible model could be compared with naive."
     y = results["recent_years"]
     m = champ["model"]
     ratio = champ["mae_ratio_vs_naive"]
-    r = _fmt(ratio)
+    r = _ratio(ratio)
     p = _fmt(champ["dm_pvalue"], ".3f")
     if not champ["beats_naive"]:
         return (
-            f'No model beats the naive "tomorrow = today" forecast over the last {y} '
-            f"years of the backtest. The closest is **{m}** at {r}× naive's MAE. "
-            "It leads the dashboard anyway, but its forecasts should be read as no "
-            "better than naive."
+            f'No eligible model beats the naive "tomorrow = today" forecast over the '
+            f"last {y} years of the backtest (naive and drift are baselines and can't "
+            f"be champion). The closest is **{m}** at {r}× naive's MAE. It leads the "
+            "dashboard anyway, but its forecasts should be read as no better than naive."
         )
     pct = _fmt(abs(1 - ratio) * 100, ".1f")
     head = (
@@ -124,8 +190,8 @@ def backtest_view(results: dict) -> dict:
                 "rmse": _fmt(r["rmse"]),
                 "mape": _fmt(r["mape"]) + "%",
                 "hit": hit if hit == "—" else hit + "%",
-                "ratio": _fmt(r["mae_ratio_vs_naive"]),
-                "p": _fmt(r["dm_pvalue"], ".3f"),
+                "ratio": _ratio(r["mae_ratio_vs_naive"]),
+                "dm": _dm_cell(r["dm_pvalue"], r["dm_stat"]),
             }
         )
     return {
@@ -133,9 +199,13 @@ def backtest_view(results: dict) -> dict:
             f"Walk-forward backtest, {results['test_start']} to {results['data_end']}, "
             f"refit every {results['refit_every']} trading days."
         ),
+        "columns": COLUMNS,
         "rows": rows,
         "champion_text": _champion_text(results),
     }
+
+
+_CELLS = ("model", "n", "mae", "rmse", "mape", "hit", "ratio", "dm")
 
 
 def render_backtest_section(results: dict) -> str:
@@ -143,17 +213,11 @@ def render_backtest_section(results: dict) -> str:
     lines = [
         view["intro"],
         "",
-        (
-            "| Model | Days | MAE | RMSE | MAPE | Direction hit rate | MAE vs naive "
-            "| DM p-value vs naive |"
-        ),
-        "|---|---:|---:|---:|---:|---:|---:|---:|",
+        "| " + " | ".join(view["columns"]) + " |",
+        "|---|" + "---:|" * (len(view["columns"]) - 1),
     ]
     for r in view["rows"]:
-        lines.append(
-            f"| {r['model']} | {r['n']} | {r['mae']} | {r['rmse']} | {r['mape']} "
-            f"| {r['hit']} | {r['ratio']} | {r['p']} |"
-        )
+        lines.append("| " + " | ".join(r[c] for c in _CELLS) + " |")
     lines += ["", view["champion_text"]]
     return "\n".join(lines)
 

@@ -69,7 +69,7 @@ def render_section(
             lines.append(
                 f"| {r['model']} | {_fmt(r['n'], '.0f')} | {_fmt(r['mae'])} "
                 f"| {_fmt(r['rmse'])} | {mape}{'%' if mape != '\u2014' else ''} "
-                f"| {_fmt(r['mae_ratio_vs_naive'])} "
+                f"| {_fmt(r['mae_ratio_vs_naive'], '.3f')} "
                 f"| {hit}{'%' if hit != '\u2014' else ''} |"
             )
     return "\n".join(lines)
