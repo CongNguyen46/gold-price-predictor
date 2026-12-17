@@ -1,0 +1,14 @@
+{
+  "name": "v1_linear",
+  "trained_through": "2026-12-15",
+  "features": [
+    "close_lag_0",
+    "close_lag_1",
+    "close_lag_2",
+    "close_lag_3",
+    "close_lag_4"
+  ],
+  "hyperparameters": {},
+  "seed": 42,
+  "git_sha": "ed653b3c59dc3b4929f1c114953bdf86d9c45da1"
+}

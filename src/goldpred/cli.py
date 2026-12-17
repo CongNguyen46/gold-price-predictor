@@ -1,0 +1,224 @@
+"""Command-line entry point: fetch, train, forecast, score, build-site, daily."""
+
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Annotated
+
+import pandas as pd
+import typer
+
+from goldpred.config import Config, load_config
+from goldpred.data import FetchError, fetch_prices, validate_prices, yahoo_downloader
+from goldpred.features import build_features
+from goldpred.forecast import make_forecast_rows
+from goldpred.forecast_log import (
+    ChainError,
+    append_rows,
+    last_as_of,
+    read_log,
+    verify_chain,
+)
+from goldpred.score import score_forecasts, summarise_scores
+from goldpred.site import build_site
+from goldpred.train import current_git_sha, load_models, train_all
+
+app = typer.Typer(add_completion=False, no_args_is_help=True)
+
+# Module-level seams so tests can run without the network or real sleeps.
+DOWNLOADER = yahoo_downloader
+SLEEP: Callable[[float], None] = time.sleep
+
+ConfigOpt = Annotated[Path, typer.Option("--config", help="Config YAML.")]
+LogOpt = Annotated[Path, typer.Option("--log", help="Forecast log CSV.")]
+ScoresOpt = Annotated[Path, typer.Option("--scores", help="Scores CSV.")]
+ModelsOpt = Annotated[
+    Path, typer.Option("--models-dir", help="Trained models directory.")
+]
+SiteOpt = Annotated[Path, typer.Option("--site-dir", help="Site output directory.")]
+
+DEFAULT_CONFIG = Path("config.yaml")
+DEFAULT_LOG = Path("data/forecasts/forecasts.csv")
+DEFAULT_SCORES = Path("data/forecasts/scores.csv")
+DEFAULT_MODELS = Path("models")
+DEFAULT_SITE = Path("site")
+
+_EXPECTED_ERRORS = (FetchError, ChainError, ValueError, FileNotFoundError)
+
+
+def _fail(exc: Exception) -> typer.Exit:
+    typer.echo(f"error: {exc}", err=True)
+    return typer.Exit(code=1)
+
+
+def _prices(cfg: Config, log: pd.DataFrame | None) -> pd.DataFrame:
+    prices = fetch_prices(cfg, downloader=DOWNLOADER, sleep=SLEEP)
+    flagged = validate_prices(prices, None if log is None else last_as_of(log))
+    typer.echo(
+        f"Prices: {prices.index[0].date()} to {prices.index[-1].date()} ({len(prices)} rows)"
+    )
+    if flagged:
+        typer.echo("Flagged large moves: " + ", ".join(d.isoformat() for d in flagged))
+    return prices
+
+
+def _forecast_if_new(
+    cfg: Config,
+    prices: pd.DataFrame,
+    log: pd.DataFrame,
+    log_path: Path,
+    models_dir: Path,
+) -> None:
+    """Append one row per model for the latest feature date, if not yet logged."""
+    features = build_features(prices)
+    latest = features.index[-1].date()
+    bar = prices.attrs["last_gold_bar"]  # set by fetch_prices
+    if bar is not None and latest < bar:
+        raise FetchError(
+            f"latest gold bar {bar.isoformat()} could not be turned into features "
+            "(missing exog/indicator data); refusing to skip silently"
+        )
+    last = last_as_of(log)
+    if last is not None and latest <= last:
+        typer.echo("No new trading day; skipping forecast.")
+        return
+    models = load_models(models_dir, cfg.models)
+    rows = make_forecast_rows(
+        features, models, cfg, run_utc=datetime.now(UTC), git_sha=current_git_sha()
+    )
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    n = append_rows(log_path, rows)
+    typer.echo(f"Appended {n} forecast rows for {latest}.")
+
+
+def _score(
+    cfg: Config, prices: pd.DataFrame, log_path: Path, scores_path: Path
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    log = read_log(log_path)
+    scores = score_forecasts(log, prices)
+    scores_path.parent.mkdir(parents=True, exist_ok=True)
+    scores.to_csv(scores_path, index=False)
+    return log, scores, summarise_scores(scores)
+
+
+def _site(cfg, prices, log, scores, summary, site_dir: Path) -> None:
+    out = build_site(prices, log, scores, summary, cfg, site_dir, datetime.now(UTC))
+    typer.echo(f"Site written to {out}")
+
+
+@app.command()
+def fetch(
+    config: ConfigOpt = DEFAULT_CONFIG,
+    log: LogOpt = DEFAULT_LOG,
+    scores: ScoresOpt = DEFAULT_SCORES,
+    models_dir: ModelsOpt = DEFAULT_MODELS,
+    site_dir: SiteOpt = DEFAULT_SITE,
+) -> None:
+    """Download prices and report the date range and flagged dates."""
+    try:
+        _prices(load_config(config), None)
+    except _EXPECTED_ERRORS as exc:
+        raise _fail(exc) from exc
+
+
+@app.command()
+def train(
+    config: ConfigOpt = DEFAULT_CONFIG,
+    log: LogOpt = DEFAULT_LOG,
+    scores: ScoresOpt = DEFAULT_SCORES,
+    models_dir: ModelsOpt = DEFAULT_MODELS,
+    site_dir: SiteOpt = DEFAULT_SITE,
+) -> None:
+    """Fetch prices, build features and train all models."""
+    try:
+        cfg = load_config(config)
+        prices = _prices(cfg, None)
+        metas = train_all(build_features(prices), cfg, models_dir, current_git_sha())
+    except _EXPECTED_ERRORS as exc:
+        raise _fail(exc) from exc
+    typer.echo(f"Trained {', '.join(metas)} into {models_dir}")
+
+
+@app.command()
+def forecast(
+    config: ConfigOpt = DEFAULT_CONFIG,
+    log: LogOpt = DEFAULT_LOG,
+    scores: ScoresOpt = DEFAULT_SCORES,
+    models_dir: ModelsOpt = DEFAULT_MODELS,
+    site_dir: SiteOpt = DEFAULT_SITE,
+) -> None:
+    """Fetch prices and append the next forecast to the log."""
+    try:
+        cfg = load_config(config)
+        existing = read_log(log)
+        prices = _prices(cfg, existing)
+        verify_chain(existing)
+        _forecast_if_new(cfg, prices, existing, log, models_dir)
+    except _EXPECTED_ERRORS as exc:
+        raise _fail(exc) from exc
+
+
+@app.command()
+def score(
+    config: ConfigOpt = DEFAULT_CONFIG,
+    log: LogOpt = DEFAULT_LOG,
+    scores: ScoresOpt = DEFAULT_SCORES,
+    models_dir: ModelsOpt = DEFAULT_MODELS,
+    site_dir: SiteOpt = DEFAULT_SITE,
+) -> None:
+    """Fetch prices and write the scores CSV."""
+    try:
+        cfg = load_config(config)
+        existing = read_log(log)
+        prices = _prices(cfg, existing)
+        verify_chain(existing)
+        _score(cfg, prices, log, scores)
+    except _EXPECTED_ERRORS as exc:
+        raise _fail(exc) from exc
+    typer.echo(f"Scores written to {scores}")
+
+
+@app.command("build-site")
+def build_site_cmd(
+    config: ConfigOpt = DEFAULT_CONFIG,
+    log: LogOpt = DEFAULT_LOG,
+    scores: ScoresOpt = DEFAULT_SCORES,
+    models_dir: ModelsOpt = DEFAULT_MODELS,
+    site_dir: SiteOpt = DEFAULT_SITE,
+) -> None:
+    """Fetch prices and render the static site."""
+    try:
+        cfg = load_config(config)
+        existing = read_log(log)
+        prices = _prices(cfg, existing)
+        verify_chain(existing)
+        scores = score_forecasts(existing, prices)
+        _site(cfg, prices, existing, scores, summarise_scores(scores), site_dir)
+    except _EXPECTED_ERRORS as exc:
+        raise _fail(exc) from exc
+
+
+@app.command()
+def daily(
+    config: ConfigOpt = DEFAULT_CONFIG,
+    log: LogOpt = DEFAULT_LOG,
+    scores: ScoresOpt = DEFAULT_SCORES,
+    models_dir: ModelsOpt = DEFAULT_MODELS,
+    site_dir: SiteOpt = DEFAULT_SITE,
+) -> None:
+    """Fetch, forecast if there is a new trading day, score, and rebuild the site."""
+    try:
+        cfg = load_config(config)
+        existing = read_log(log)
+        prices = _prices(cfg, existing)
+        verify_chain(existing)
+        _forecast_if_new(cfg, prices, existing, log, models_dir)
+        current, scored, summary = _score(cfg, prices, log, scores)
+        _site(cfg, prices, current, scored, summary, site_dir)
+    except _EXPECTED_ERRORS as exc:
+        raise _fail(exc) from exc
+
+
+if __name__ == "__main__":
+    app()

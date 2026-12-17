@@ -1,0 +1,226 @@
+import os
+import re
+
+import pandas as pd
+import pytest
+from conftest import make_prices
+from typer.testing import CliRunner
+
+from goldpred import cli
+from goldpred.data import FetchError
+from goldpred.forecast_log import LOG_COLUMNS, read_log, verify_chain
+
+runner = CliRunner()
+
+CONFIG = """\
+gold_ticker: GC=F
+exog:
+  dxy: DX
+  tnx: TNX
+  spx: SPX
+  vix: VIX
+start: "2022-01-01"
+horizon: 1
+seed: 3
+headline_model: ridge
+models: [naive, drift, v1_linear, ridge, lgbm]
+"""
+EXOG = {"DX": "dxy", "TNX": "tnx", "SPX": "spx", "VIX": "vix"}
+
+
+def fake_downloader(n: int = 300):
+    p = make_prices(n)
+
+    def dl(ticker: str, start: str) -> pd.DataFrame:
+        if ticker == "GC=F":
+            df = p[["open", "high", "low", "close", "volume"]].copy()
+            df.columns = ["Open", "High", "Low", "Close", "Volume"]
+            return df
+        return pd.DataFrame({"Close": p[EXOG[ticker]]})
+
+    return dl
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "DOWNLOADER", fake_downloader())
+    (tmp_path / "config.yaml").write_text(CONFIG)
+    args = [
+        "--config", str(tmp_path / "config.yaml"),
+        "--log", str(tmp_path / "d" / "forecasts.csv"),
+        "--scores", str(tmp_path / "d" / "scores.csv"),
+        "--models-dir", str(tmp_path / "models"),
+        "--site-dir", str(tmp_path / "site"),
+    ]  # fmt: skip
+    return tmp_path, args
+
+
+def run(args, cmd):
+    return runner.invoke(cli.app, [cmd, *args])
+
+
+def test_daily_appends_then_rerun_skips(env):
+    tmp, args = env
+    assert run(args, "train").exit_code == 0
+    r1 = run(args, "daily")
+    assert r1.exit_code == 0, r1.output
+    log_path = tmp / "d" / "forecasts.csv"
+    log = read_log(log_path)
+    assert len(log) == 5
+    verify_chain(log)
+    assert (tmp / "d" / "scores.csv").exists()
+    index = tmp / "site" / "index.html"
+    assert index.exists()
+    before = log_path.read_bytes()
+    os.utime(index, (1, 1))
+
+    r2 = run(args, "daily")
+    assert r2.exit_code == 0, r2.output
+    assert "No new trading day; skipping forecast." in r2.output
+    assert log_path.read_bytes() == before
+    assert index.stat().st_mtime > 1000
+
+
+def test_daily_exits_nonzero_on_broken_chain_without_writing(env):
+    tmp, args = env
+    assert run(args, "train").exit_code == 0
+    assert run(args, "daily").exit_code == 0
+    log_path = tmp / "d" / "forecasts.csv"
+    text = log_path.read_text()
+    log_path.write_text(text.replace("naive", "naiv3", 1))
+    (tmp / "d" / "scores.csv").unlink()
+    (tmp / "site" / "index.html").unlink()
+    tampered = log_path.read_bytes()
+
+    r = run(args, "daily")
+    assert r.exit_code == 1
+    assert log_path.read_bytes() == tampered
+    assert not (tmp / "d" / "scores.csv").exists()
+    assert not (tmp / "site" / "index.html").exists()
+
+
+def test_daily_exits_nonzero_on_fetch_error_without_writing(env, monkeypatch):
+    tmp, args = env
+    assert run(args, "train").exit_code == 0
+
+    def boom(ticker, start):
+        raise RuntimeError("network down")
+
+    monkeypatch.setattr(cli, "DOWNLOADER", boom)
+    monkeypatch.setattr(cli, "SLEEP", lambda s: None)
+    r = run(args, "daily")
+    assert r.exit_code == 1
+    assert not (tmp / "d").exists()
+    assert not (tmp / "site").exists()
+
+
+def test_daily_fails_before_writing_when_validation_fails(env, monkeypatch):
+    tmp, args = env
+    assert run(args, "train").exit_code == 0
+
+    def bad(*a, **k):
+        raise FetchError("bad prices")
+
+    monkeypatch.setattr(cli, "validate_prices", bad)
+    r = run(args, "daily")
+    assert r.exit_code == 1
+    assert not (tmp / "d").exists()
+    assert not (tmp / "site").exists()
+
+
+def test_fetch_train_forecast_score_build_site(env):
+    tmp, args = env
+    assert run(args, "fetch").exit_code == 0
+    assert run(args, "train").exit_code == 0
+    assert (tmp / "models" / "ridge" / "meta.json").exists()
+    assert run(args, "forecast").exit_code == 0
+    assert list(read_log(tmp / "d" / "forecasts.csv").columns) == LOG_COLUMNS
+    assert run(args, "score").exit_code == 0
+    assert (tmp / "d" / "scores.csv").exists()
+    assert run(args, "build-site").exit_code == 0
+    assert (tmp / "site" / "index.html").exists()
+
+
+def _patched_downloader(n: int = 300, **overrides):
+    """fake_downloader with per-ticker frame edits applied after the fact."""
+    base = fake_downloader(n)
+
+    def dl(ticker: str, start: str) -> pd.DataFrame:
+        df = base(ticker, start)
+        edit = overrides.get(ticker)
+        return edit(df.copy()) if edit else df
+
+    return dl
+
+
+def test_daily_forecasts_when_latest_volume_is_nan(env, monkeypatch):
+    tmp, args = env
+    assert run(args, "train").exit_code == 0
+
+    def nan_volume(df):
+        df.iloc[-1, df.columns.get_loc("Volume")] = float("nan")
+        return df
+
+    monkeypatch.setattr(cli, "DOWNLOADER", _patched_downloader(**{"GC=F": nan_volume}))
+    r = run(args, "daily")
+    assert r.exit_code == 0, r.output
+    log = read_log(tmp / "d" / "forecasts.csv")
+    assert len(log) == 5
+    assert set(log["as_of_date"]) == {make_prices(300).index[-1].date().isoformat()}
+
+
+def test_daily_exits_nonzero_when_latest_bar_has_stale_exog(env, monkeypatch):
+    tmp, args = env
+    assert run(args, "train").exit_code == 0
+    monkeypatch.setattr(
+        cli, "DOWNLOADER", _patched_downloader(VIX=lambda df: df.iloc[:-4])
+    )
+    r = run(args, "daily")
+    assert r.exit_code == 1
+    latest = make_prices(300).index[-1].date().isoformat()
+    assert f"latest gold bar {latest} could not be turned into features" in r.output
+    assert not (tmp / "d").exists()
+    assert not (tmp / "site").exists()
+
+
+def _frame_downloader(p: pd.DataFrame):
+    def dl(ticker: str, start: str) -> pd.DataFrame:
+        if ticker == "GC=F":
+            df = p[["open", "high", "low", "close", "volume"]].copy()
+            df.columns = ["Open", "High", "Low", "Close", "Volume"]
+            return df
+        return pd.DataFrame({"Close": p[EXOG[ticker]]})
+
+    return dl
+
+
+def test_day_two_appends_scores_and_shows_numeric_mae(env, monkeypatch):
+    tmp, args = env
+    full = make_prices(301)
+    monkeypatch.setattr(cli, "DOWNLOADER", _frame_downloader(full.iloc[:300]))
+    assert run(args, "train").exit_code == 0
+    assert run(args, "daily").exit_code == 0
+    log_path = tmp / "d" / "forecasts.csv"
+    assert len(read_log(log_path)) == 5
+
+    # Next business day's bar arrives.
+    monkeypatch.setattr(cli, "DOWNLOADER", _frame_downloader(full))
+    r = run(args, "daily")
+    assert r.exit_code == 0, r.output
+    log = read_log(log_path)
+    assert len(log) == 10
+    verify_chain(log)
+    day1, day2 = (d.date().isoformat() for d in full.index[-2:])
+    assert list(log["as_of_date"]) == [day1] * 5 + [day2] * 5
+
+    scores = pd.read_csv(tmp / "d" / "scores.csv")
+    assert len(scores) == 5
+    assert set(scores["as_of_date"]) == {day1}
+    assert set(scores["actual_date"]) == {day2}
+
+    html = (tmp / "site" / "index.html").read_text()
+    for model in ("naive", "drift", "v1_linear", "ridge", "lgbm"):
+        m = re.search(
+            rf"<tr><td>{model}</td><td>1</td><td>(\d+\.\d{{2}})</td>", html
+        )
+        assert m, f"no numeric MAE for {model}"

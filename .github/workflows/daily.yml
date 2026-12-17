@@ -1,0 +1,95 @@
+name: daily
+
+on:
+  schedule:
+    - cron: "30 22 * * 1-5"
+    # Backup run 5 hours later (22:30/23:30 New York the previous day), in case
+    # the main run failed on a Yahoo rate limit. Reruns are idempotent, and the
+    # partial-bar guard makes it forecast from that day's completed bar.
+    - cron: "30 3 * * 2-6"
+  workflow_dispatch:
+
+# No workflow-level permissions: each job asks for only what it needs.
+permissions: {}
+
+concurrency:
+  group: daily
+  cancel-in-progress: false
+
+jobs:
+  forecast:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+      - run: uv sync --frozen
+
+      - name: Run daily forecast
+        id: daily
+        run: uv run goldpred daily
+
+      # Runs even if the daily step failed (but not if the run was cancelled):
+      # goldpred may have appended to the log before failing in scoring or site
+      # building, and that forecast must not be lost.
+      - name: Commit forecast data
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -z "$(git status --porcelain data/forecasts)" ]; then
+            echo "No changes in data/forecasts"
+            exit 0
+          fi
+          as_of=$(tail -n 1 data/forecasts/forecasts.csv | cut -d, -f2)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898699+github-actions[bot]@users.noreply.github.com"
+          git add data/forecasts
+          git commit -m "forecast: ${as_of}"
+          git pull --rebase
+          git push
+
+      # Keyed on the as_of_date of the latest log row, not the wall clock, so
+      # the Friday forecast is tagged even when it is written by the Saturday
+      # 03:30 UTC backup run.
+      - name: Weekly record tag (Friday forecasts)
+        if: steps.daily.outcome == 'success'
+        run: |
+          log=data/forecasts/forecasts.csv
+          if [ ! -s "$log" ]; then
+            echo "No forecast log; skipping tag"
+            exit 0
+          fi
+          as_of=$(tail -n 1 "$log" | cut -d, -f2)
+          if [ "$(date -u -d "$as_of" +%u)" != "5" ]; then
+            echo "Latest as_of_date ${as_of} is not a Friday; skipping tag"
+            exit 0
+          fi
+          tag="record-$(date -u -d "$as_of" +%G-W%V)"
+          if git ls-remote --tags origin "refs/tags/${tag}" | grep -q .; then
+            echo "Tag ${tag} already exists"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898699+github-actions[bot]@users.noreply.github.com"
+          git tag "${tag}"
+          git push origin "${tag}"
+
+      - uses: actions/upload-pages-artifact@v4
+        if: steps.daily.outcome == 'success'
+        with:
+          path: site
+
+  deploy:
+    needs: forecast
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
