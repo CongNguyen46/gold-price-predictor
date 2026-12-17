@@ -133,3 +133,66 @@ def test_missing_file_reads_empty_and_verifies(tmp_path):
     assert len(log) == 0
     verify_chain(log)
     assert last_as_of(log) is None
+
+
+@pytest.mark.parametrize("bad", ["a|b", "a\nb", "a\rb"])
+def test_rejects_pipe_and_newlines_in_values(tmp_path, bad):
+    path = tmp_path / "log.csv"
+    append_rows(path, [make_row()])
+    before = path.read_bytes()
+    with pytest.raises(ValueError):
+        append_rows(path, [make_row(as_of="2026-12-17", model=bad)])
+    assert path.read_bytes() == before
+
+
+def test_refuses_append_when_trailing_newline_missing(tmp_path):
+    path = tmp_path / "log.csv"
+    append_rows(path, [make_row()])
+    path.write_bytes(path.read_bytes().rstrip(b"\n"))
+    before = path.read_bytes()
+    with pytest.raises(ChainError):
+        append_rows(path, [make_row(as_of="2026-12-17")])
+    assert path.read_bytes() == before
+
+
+def test_append_to_empty_file_writes_header_and_valid_chain(tmp_path):
+    path = tmp_path / "log.csv"
+    path.write_bytes(b"")
+    assert append_rows(path, [make_row()]) == 1
+    assert path.read_text().splitlines()[0] == ",".join(LOG_COLUMNS)
+    verify_chain(read_log(path))
+
+
+def test_rejects_unexpected_header(tmp_path):
+    path = tmp_path / "log.csv"
+    append_rows(path, [make_row()])
+    text = path.read_text()
+    path.write_text(text.replace("run_utc,as_of_date", "as_of_date,run_utc", 1))
+    with pytest.raises(ChainError):
+        verify_chain(read_log(path))
+    with pytest.raises(ChainError):
+        append_rows(path, [make_row(as_of="2026-12-17")])
+    path.write_text(text.replace("row_hash\n", "row_hash,extra\n", 1))
+    with pytest.raises(ChainError):
+        verify_chain(read_log(path))
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("as_of_date", "2026-13-01"),
+        ("as_of_date", "20261216"),
+        ("target_date", "17/12/2026"),
+        ("horizon", "0"),
+        ("horizon", "01"),
+        ("horizon", "1.0"),
+        ("horizon", ""),
+    ],
+)
+def test_rejects_non_iso_dates_and_bad_horizon(tmp_path, field, value):
+    path = tmp_path / "log.csv"
+    row = make_row()
+    row[field] = value
+    with pytest.raises(ValueError):
+        append_rows(path, [row])
+    assert not path.exists()

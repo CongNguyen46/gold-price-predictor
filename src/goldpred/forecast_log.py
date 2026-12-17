@@ -8,6 +8,7 @@ fixed column order and "\\n" line endings.
 import csv
 import hashlib
 import io
+import re
 from datetime import date
 from pathlib import Path
 
@@ -42,12 +43,15 @@ def _row_hash(row: dict[str, str]) -> str:
 
 
 def read_log(path: Path) -> pd.DataFrame:
-    if not Path(path).exists():
+    path = Path(path)
+    if not path.exists() or path.stat().st_size == 0:
         return pd.DataFrame(columns=LOG_COLUMNS, dtype=str)
     return pd.read_csv(path, dtype=str, keep_default_na=False)
 
 
 def verify_chain(log: pd.DataFrame) -> None:
+    if list(log.columns) != LOG_COLUMNS:
+        raise ChainError(f"unexpected header: {list(log.columns)}")
     expected_prev = GENESIS_HASH
     for i, rec in enumerate(log[LOG_COLUMNS].to_dict("records")):
         if rec["prev_hash"] != expected_prev:
@@ -72,9 +76,25 @@ def append_rows(path: Path, rows: list[dict[str, str]]) -> int:
             )
         if not all(isinstance(v, str) for v in row.values()):
             raise ValueError("all row values must be strings")
+        if any(c in v for v in row.values() for c in "|\n\r"):
+            raise ValueError("row values must not contain '|' or newlines")
+        for field in ("as_of_date", "target_date"):
+            try:
+                ok = date.fromisoformat(row[field]).isoformat() == row[field]
+            except ValueError:
+                ok = False
+            if not ok:
+                raise ValueError(f"{field} must be an ISO date, got {row[field]!r}")
+        if not re.fullmatch(r"[1-9][0-9]*", row["horizon"]):
+            raise ValueError(f"horizon must be a positive integer, got {row['horizon']!r}")
 
     log = read_log(path)
     verify_chain(log)
+    if path.exists() and path.stat().st_size > 0:
+        with open(path, "rb") as f:
+            f.seek(-1, 2)
+            if f.read(1) != b"\n":
+                raise ChainError("log does not end with a newline; refusing to append")
 
     seen = {tuple(k) for k in log[list(_KEY)].itertuples(index=False, name=None)}
     prev = log["row_hash"].iloc[-1] if len(log) else GENESIS_HASH
