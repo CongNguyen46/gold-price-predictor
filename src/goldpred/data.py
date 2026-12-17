@@ -2,7 +2,7 @@
 
 import time
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from datetime import time as dtime
 from zoneinfo import ZoneInfo
 
@@ -50,6 +50,18 @@ def _download_with_retry(
     raise FetchError(f"{ticker}: no data after {ATTEMPTS} attempts ({last})")
 
 
+def last_complete_session(now_ny: datetime) -> date:
+    """Latest date whose gold bar can be complete at ``now_ny`` (New York time).
+
+    Today's bar settles at 17:00 New York. Globex reopens at 18:00 and Yahoo
+    then starts a bar dated the next day, so any bar dated after this is
+    partial and must be dropped. A Sunday-evening Monday bar is dated after
+    Sunday, so weekends need no special case.
+    """
+    today = now_ny.date()
+    return today if now_ny.time() >= SETTLE_CUTOFF else today - timedelta(days=1)
+
+
 def _clean(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
     df.index = pd.DatetimeIndex(df.index).tz_localize(None).normalize()
@@ -72,10 +84,7 @@ def fetch_prices(
     gold = gold[OHLCV]
     gold.columns = [c.lower() for c in OHLCV]
 
-    # Drop today's bar until the market has settled (17:00 New York).
-    today = pd.Timestamp(now_ny.date())
-    if now_ny.time() < SETTLE_CUTOFF and today in gold.index:
-        gold = gold.drop(index=today)
+    gold = gold[gold.index <= pd.Timestamp(last_complete_session(now_ny))]
 
     out = gold
     for name, ticker in cfg.exog.items():

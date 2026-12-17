@@ -188,3 +188,25 @@ def test_exog_nan_close_on_latest_day_is_forward_filled():
     out = run(fake)
     assert out.index[-1] == gold[-1]
     assert out.loc[gold[-1], "vix"] == out.loc[gold[-2], "vix"]
+
+
+@pytest.mark.parametrize(
+    "now,gold_end,latest",
+    [
+        # Summer cron: 22:30 UTC is 18:30 EDT, after Globex reopened at 18:00,
+        # so Yahoo already has a partial bar dated tomorrow.
+        (datetime(2026, 7, 15, 22, 30, tzinfo=UTC), "2026-07-16", "2026-07-15"),
+        # Sunday evening: Monday's bar has started; Friday is the last complete.
+        (
+            datetime(2026, 12, 13, 19, 0, tzinfo=ZoneInfo("America/New_York")),
+            "2026-12-14",
+            "2026-12-11",
+        ),
+        # Winter 21:30 UTC is 16:30 EST: today's and tomorrow's bars dropped.
+        (datetime(2026, 12, 17, 21, 30, tzinfo=UTC), "2026-12-18", "2026-12-16"),
+    ],
+)
+def test_bars_dated_after_last_complete_session_are_dropped(now, gold_end, latest):
+    gold = pd.bdate_range(end=gold_end, periods=6)
+    out = run(make(gold), now=now)
+    assert out.index[-1] == pd.Timestamp(latest)
