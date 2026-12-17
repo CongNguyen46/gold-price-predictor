@@ -14,6 +14,8 @@ from goldpred.config import Config
 OHLCV = ["Open", "High", "Low", "Close", "Volume"]
 REQUIRED_COLUMNS = [c.lower() for c in OHLCV]
 ATTEMPTS = 3
+# Seconds to wait after each failed attempt; Yahoo rate-limits GitHub runners.
+BACKOFF = (15, 60, 180)
 FFILL_LIMIT = 3
 JUMP_THRESHOLD = 0.15
 NY = ZoneInfo("America/New_York")
@@ -47,7 +49,8 @@ def _download_with_retry(
             last = FetchError("empty frame")
         except Exception as exc:  # noqa: BLE001 - any failure is a failed attempt
             last = exc
-        sleep(2**attempt)
+        if attempt < ATTEMPTS - 1:  # no point sleeping after the final attempt
+            sleep(BACKOFF[attempt])
     raise FetchError(f"{ticker}: no data after {ATTEMPTS} attempts ({last})")
 
 

@@ -94,7 +94,7 @@ def test_retries_then_raises_fetch_error_when_ticker_always_empty():
     with pytest.raises(FetchError):
         run(fake, sleeps=sleeps)
     assert fake.calls.count("^VIX") == 3
-    assert sleeps == [1, 2, 4]
+    assert sleeps == [15, 60]  # no sleep after the final attempt
 
 
 def test_downloader_exception_counts_as_failed_attempt_then_succeeds():
@@ -113,7 +113,7 @@ def test_downloader_exception_counts_as_failed_attempt_then_succeeds():
 
     sleeps = []
     out = fetch_prices(CFG, downloader=flaky, now=NOW, sleep=sleeps.append)
-    assert len(out) == 5 and sleeps == [1, 2]
+    assert len(out) == 5 and sleeps == [15, 60]
 
 
 def test_partial_bar_dropped_before_1700_new_york():
@@ -270,3 +270,19 @@ def test_validate_raises_on_nan_close_or_missing_column():
         validate_prices(p, None)
     with pytest.raises(FetchError, match="missing columns"):
         validate_prices(prices([100.0, 101.0]).drop(columns=["volume"]), None)
+
+
+def test_single_failure_sleeps_15_seconds_then_succeeds():
+    gold = pd.date_range("2026-12-01", periods=5)
+    fake = make(gold)
+    state = {"n": 0}
+
+    def flaky(ticker, start):
+        if ticker == "GC=F" and state["n"] == 0:
+            state["n"] += 1
+            raise OSError("rate limited")
+        return fake(ticker, start)
+
+    sleeps = []
+    fetch_prices(CFG, downloader=flaky, now=NOW, sleep=sleeps.append)
+    assert sleeps == [15]

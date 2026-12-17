@@ -3,6 +3,10 @@ name: daily
 on:
   schedule:
     - cron: "30 22 * * 1-5"
+    # Backup run 5 hours later (22:30/23:30 New York the previous day), in case
+    # the main run failed on a Yahoo rate limit. Reruns are idempotent, and the
+    # partial-bar guard makes it forecast from that day's completed bar.
+    - cron: "30 3 * * 2-6"
   workflow_dispatch:
 
 permissions:
