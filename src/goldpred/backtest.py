@@ -41,7 +41,7 @@ def walk_forward(
         X = labelled.loc[block]
         for name in cfg.models:
             model = registry[name]().fit(train, cfg.seed)
-            pred = np.asarray(model.predict(X), dtype=float)
+            pred = np.asarray(model.predict(X.drop(columns="target")), dtype=float)
             last_close = X["close_lag_0"].to_numpy(dtype=float)
             actual = X["target"].to_numpy(dtype=float)
             frames.append(

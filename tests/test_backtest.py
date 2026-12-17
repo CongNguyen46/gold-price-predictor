@@ -59,6 +59,7 @@ class SpyModel(Model):
         return self
 
     def predict(self, X):
+        assert "target" not in X.columns, "target leaked into predict"
         SpyModel.predicts.append(X.index.min())
         return np.zeros(len(X))
 
