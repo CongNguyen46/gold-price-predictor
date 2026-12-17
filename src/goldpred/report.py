@@ -176,9 +176,42 @@ def load_results(path: Path) -> dict | None:
         raise ValueError(f"{path} is not valid JSON: {exc}") from exc
     if not isinstance(data, dict) or "champion" not in data:
         raise ValueError(f"{path} has no 'champion' key")
-    if data["champion"] is not None and not isinstance(data["champion"], dict):
-        raise ValueError(f"{path} 'champion' must be an object or null")
+    try:
+        _check_structure(data)
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise ValueError(f"{path} has an unexpected structure: {exc!r}") from exc
     return data
+
+
+_CHAMPION_KEYS = (
+    "model", "mae_ratio_vs_naive", "dm_stat", "dm_pvalue", "beats_naive", "significant"
+)  # fmt: skip
+
+
+def _check_structure(data: dict) -> None:
+    """Raise if anything the renderers or headline_model need is missing/mistyped."""
+    for key in ("test_start", "data_end", "refit_every", "recent_years"):
+        if key not in data:
+            raise KeyError(key)
+    champ = data["champion"]
+    if champ is not None:
+        if not isinstance(champ, dict):
+            raise TypeError("'champion' must be an object or null")
+        for key in _CHAMPION_KEYS:
+            if key not in champ:
+                raise KeyError(f"champion.{key}")
+    full = data["periods"]["full"]
+    for key in ("start", "end"):
+        if key not in full:
+            raise KeyError(f"periods.full.{key}")
+    rows = full["rows"]
+    if not isinstance(rows, list):
+        raise TypeError("periods.full.rows must be a list")
+    for row in rows:
+        for col in METRIC_COLUMNS:
+            if col not in row:
+                raise KeyError(f"row.{col}")
+    backtest_view(data)  # the renderers must work on it
 
 
 def headline_model(cfg: Config, results: dict | None) -> str:

@@ -216,3 +216,24 @@ def test_site_without_backtest_has_no_backtest_heading(
         build_site(prices, log, empty_scores, empty_summary, cfg, tmp_path, BUILT)
     )
     assert "Backtest" not in html
+
+
+def test_site_backtest_escapes_model_names(
+    tmp_path, prices, log, cfg, empty_scores, empty_summary
+):
+    bt = _bt(
+        {
+            "model": "<b>x</b>", "mae_ratio_vs_naive": 0.9, "dm_stat": -2.0,
+            "dm_pvalue": 0.01, "beats_naive": True, "significant": True,
+        }
+    )
+    bt["periods"]["full"]["rows"][1]["model"] = "<b>x</b>"
+    html = _html(
+        build_site(
+            prices, log, empty_scores, empty_summary, cfg, tmp_path, BUILT,
+            backtest=bt,
+        )
+    )
+    assert "&lt;b&gt;x&lt;/b&gt;" in html
+    assert "<b>x</b>" not in html
+    assert "<strong>" in html

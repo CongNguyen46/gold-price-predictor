@@ -207,7 +207,8 @@ def test_load_results(tmp_path):
         load_results(badchamp)
     ok = tmp_path / "ok.json"
     ok.write_text('{"champion": null}')
-    assert load_results(ok) == {"champion": None}
+    with pytest.raises(ValueError):  # loads as a dict but cannot be rendered
+        load_results(ok)
 
 
 def test_headline_model():

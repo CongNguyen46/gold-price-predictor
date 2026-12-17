@@ -335,7 +335,7 @@ def _results(champion_model):
         {
             "data_end": "2026-01-01", "test_start": "2020-01-01", "refit_every": 21,
             "recent_years": 2, "champion": champ,
-            "periods": {"full": {"rows": [{
+            "periods": {"full": {"start": "2020-01-02", "end": "2026-01-01", "rows": [{
                 "model": "naive", "n": 10, "mae": 1.0, "rmse": 1.0, "mape": 0.1,
                 "hit_rate": None, "mae_ratio_vs_naive": 1.0, "dm_stat": None,
                 "dm_pvalue": None}]}},
@@ -375,4 +375,21 @@ def test_daily_malformed_results_warns_and_continues(env):
     assert r.exit_code == 0, r.output
     assert "warning: ignoring" in r.output
     assert len(read_log(tmp / "d" / "forecasts.csv")) == 5
+    assert "<h2>Backtest</h2>" not in (tmp / "site" / "index.html").read_text()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"champion": null}',
+        '{"champion": {"model": "lgbm"}}',
+        '{"champion": null, "periods": {}}',
+    ],
+)
+def test_daily_garbled_results_warns_and_falls_back(env, text):
+    tmp, r = _daily_with_results(env, text)
+    assert r.exit_code == 0, r.output
+    assert "warning: ignoring" in r.output
+    assert len(read_log(tmp / "d" / "forecasts.csv")) == 5
+    assert "Model: ridge" in (tmp / "site" / "index.html").read_text()
     assert "<h2>Backtest</h2>" not in (tmp / "site" / "index.html").read_text()
