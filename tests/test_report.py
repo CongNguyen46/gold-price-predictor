@@ -7,7 +7,9 @@ import pytest
 from goldpred.config import BacktestConfig, Config
 from goldpred.metrics import METRIC_COLUMNS, PRED_COLUMNS
 from goldpred.report import (
+    CAVEAT,
     build_results,
+    headline_caveat,
     headline_model,
     load_results,
     pick_champion,
@@ -381,3 +383,17 @@ def test_headline_model():
     assert headline_model(cfg, None) == "ridge"
     assert headline_model(cfg, {"champion": None}) == "ridge"
     assert headline_model(cfg, {"champion": {"model": "zzz"}}) == "ridge"
+
+
+def test_headline_caveat():
+    assert CAVEAT == (
+        'Backtest: this model doesn\'t beat the naive "tomorrow = today" forecast; '
+        "see the backtest section."
+    )
+    res = _real()  # lgbm champion, beats_naive false
+    assert headline_caveat(res, "lgbm") == CAVEAT
+    assert headline_caveat(res, "ridge") == ""  # headline fell back to config
+    assert headline_caveat(None, "lgbm") == ""
+    assert headline_caveat(_real({**res["champion"], "beats_naive": True}), "lgbm") == ""
+    res["champion"] = None
+    assert headline_caveat(res, "lgbm") == ""

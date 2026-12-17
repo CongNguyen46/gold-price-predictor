@@ -359,12 +359,31 @@ def _daily_with_results(env, text):
     return tmp, r
 
 
+CAVEAT = "this model doesn't beat the naive"
+
+
+def _site_text(tmp):
+    import html
+
+    return html.unescape((tmp / "site" / "index.html").read_text())
+
+
 def test_daily_headline_follows_champion(env):
     tmp, r = _daily_with_results(env, _results("lgbm"))
     assert r.exit_code == 0, r.output
     assert "Model: lgbm" in (tmp / "site" / "index.html").read_text()
     assert "lgbm" in (tmp / "README.md").read_text()
     assert "<h2>Backtest</h2>" in (tmp / "site" / "index.html").read_text()
+    assert CAVEAT in (tmp / "README.md").read_text()
+    assert CAVEAT in _site_text(tmp)
+
+
+def test_daily_no_caveat_when_champion_beats_naive(env):
+    tmp, r = _daily_with_results(env, _results("lgbm", beats=True))
+    assert r.exit_code == 0, r.output
+    assert "Model: lgbm" in (tmp / "site" / "index.html").read_text()
+    assert CAVEAT not in (tmp / "README.md").read_text()
+    assert CAVEAT not in _site_text(tmp)
 
 
 def test_daily_champion_not_in_models_falls_back(env):
@@ -372,6 +391,8 @@ def test_daily_champion_not_in_models_falls_back(env):
     assert r.exit_code == 0, r.output
     assert "Model: ridge" in (tmp / "site" / "index.html").read_text()
     assert "zzz" not in (tmp / "README.md").read_text()
+    assert CAVEAT not in (tmp / "README.md").read_text()
+    assert CAVEAT not in _site_text(tmp)
 
 
 def test_daily_malformed_results_warns_and_continues(env):
@@ -380,6 +401,7 @@ def test_daily_malformed_results_warns_and_continues(env):
     assert "warning: ignoring" in r.output
     assert len(read_log(tmp / "d" / "forecasts.csv")) == 5
     assert "<h2>Backtest</h2>" not in (tmp / "site" / "index.html").read_text()
+    assert CAVEAT not in (tmp / "README.md").read_text()  # no usable results
 
 
 @pytest.mark.parametrize(

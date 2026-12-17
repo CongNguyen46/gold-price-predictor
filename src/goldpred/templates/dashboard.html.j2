@@ -9,6 +9,7 @@ body{font-family:system-ui,sans-serif;max-width:860px;margin:0 auto;padding:1rem
 h1{font-size:1.4rem}
 .headline{font-size:1.6rem;margin:.5rem 0}
 .muted{color:#666;font-size:.9rem}
+.caveat{color:#8a5a00;margin:.3rem 0}
 #stale-warning{background:#fff3cd;border:1px solid #e0b100;padding:.6rem;margin:1rem 0}
 table{border-collapse:collapse;width:100%}
 th,td{border-bottom:1px solid #ddd;padding:.3rem .5rem;text-align:right}
@@ -31,6 +32,7 @@ footer{margin-top:2rem;font-size:.85rem;color:#666}
 <div class="headline">No forecast yet</div>
 <div class="muted">Model: {{ headline_model }}</div>
 {% endif %}
+{% if caveat %}<p class="caveat">{{ caveat }}</p>{% endif %}
 <p>Last close ({{ last_close_date }}): ${{ "{:,.2f}".format(last_close) }}</p>
 </section>
 

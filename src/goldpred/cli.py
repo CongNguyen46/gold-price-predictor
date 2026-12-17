@@ -39,6 +39,7 @@ from goldpred.readme import (
 )
 from goldpred.report import (
     build_results,
+    headline_caveat,
     headline_model,
     load_results,
     render_backtest_section,
@@ -174,7 +175,7 @@ def _pages_url() -> str:
     return f"https://{owner.lower()}.github.io/{name}/"
 
 
-def _readme(cfg, prices, log, summary, readme: Path, chart: Path) -> None:
+def _readme(cfg, prices, log, summary, readme: Path, chart: Path, results=None) -> None:
     """Refresh the README's latest-forecast section and its SVG chart."""
     if not readme.exists():
         typer.echo(f"No {readme}; skipping README update.")
@@ -183,7 +184,8 @@ def _readme(cfg, prices, log, summary, readme: Path, chart: Path) -> None:
     chart.parent.mkdir(parents=True, exist_ok=True)
     chart.write_text(render_chart_svg(prices, headline), encoding="utf-8")
     rel = Path(os.path.relpath(chart.resolve(), readme.resolve().parent)).as_posix()
-    section = render_section(headline, summary, _pages_url(), rel)
+    caveat = headline_caveat(results, cfg.headline_model)
+    section = render_section(headline, summary, _pages_url(), rel, caveat)
     changed = update_readme(readme, section)
     typer.echo(f"README {'updated' if changed else 'unchanged'}.")
 
@@ -331,7 +333,7 @@ def daily(
         current, scored, summary = _score(cfg, prices, log, scores)
         cfg, results = _with_champion(cfg, reports_dir)
         _site(cfg, prices, current, scored, summary, site_dir, results)
-        _readme(cfg, prices, current, summary, readme, chart)
+        _readme(cfg, prices, current, summary, readme, chart, results)
     except _EXPECTED_ERRORS as exc:
         raise _fail(exc) from exc
 

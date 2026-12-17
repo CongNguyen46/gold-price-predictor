@@ -27,9 +27,17 @@ FORECAST_COLOUR = "#ef553b"
 
 
 def render_section(
-    headline: dict | None, summary: pd.DataFrame, site_url: str, chart_path: str
+    headline: dict | None,
+    summary: pd.DataFrame,
+    site_url: str,
+    chart_path: str,
+    caveat: str = "",
 ) -> str:
-    """Markdown for the README's latest-forecast section."""
+    """Markdown for the README's latest-forecast section.
+
+    `caveat` is an optional line shown under the headline (see
+    report.headline_caveat).
+    """
     lines = []
     if headline is None:
         lines.append("No forecast yet.")
@@ -43,6 +51,8 @@ def render_section(
             f"Model: {headline['model']}, from the {headline['as_of']} close of "
             f"${headline['last_close']:,.2f}."
         )
+    if caveat:
+        lines += ["", caveat]
     lines += [
         "",
         (

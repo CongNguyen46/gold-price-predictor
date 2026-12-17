@@ -80,7 +80,7 @@ def build_site(
     built_utc: datetime,
     backtest: dict | None = None,
 ) -> Path:
-    from goldpred.report import backtest_view  # report imports this module
+    from goldpred.report import backtest_view, headline_caveat  # report imports us
 
     headline = _headline(log, cfg.headline_model)
     repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
@@ -98,6 +98,7 @@ def build_site(
     html = env.get_template("dashboard.html.j2").render(
         headline=headline,
         headline_model=cfg.headline_model,
+        caveat=headline_caveat(backtest, cfg.headline_model),
         last_close=float(prices["close"].dropna().iloc[-1]),
         last_close_date=prices["close"].dropna().index[-1].strftime("%Y-%m-%d"),
         latest_as_of=headline["as_of"] if headline else "",

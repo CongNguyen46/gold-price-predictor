@@ -45,6 +45,21 @@ def test_section_shows_headline_chart_and_site_link():
     assert "No scored forecasts yet." in md
 
 
+CAVEAT = 'Backtest: this model doesn\'t beat the naive "tomorrow = today" forecast; see the backtest section.'
+
+
+def test_section_shows_caveat_under_headline():
+    md = render_section(HEADLINE, EMPTY, SITE, CHART, caveat=CAVEAT)
+    lines = md.splitlines()
+    i = lines.index(CAVEAT)
+    assert lines[i - 2].startswith("Model: ridge")
+    assert md.index(CAVEAT) < md.index("![")
+
+
+def test_section_without_caveat_by_default():
+    assert "Backtest:" not in render_section(HEADLINE, EMPTY, SITE, CHART)
+
+
 def test_section_without_forecast():
     md = render_section(None, EMPTY, SITE, CHART)
     assert "No forecast yet." in md

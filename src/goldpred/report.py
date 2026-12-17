@@ -305,6 +305,24 @@ def _check_structure(data: dict) -> None:
     backtest_view(data)  # the renderers must work on it
 
 
+CAVEAT = (
+    'Backtest: this model doesn\'t beat the naive "tomorrow = today" forecast; '
+    "see the backtest section."
+)
+
+
+def headline_caveat(results: dict | None, model: str) -> str:
+    """The line under the headline when it is a champion that doesn't beat naive.
+
+    Empty when there are no results, when the champion beats naive, or when
+    the headline is not the champion (it fell back to the config's model).
+    """
+    champ = (results or {}).get("champion")
+    if champ and champ.get("model") == model and not champ.get("beats_naive"):
+        return CAVEAT
+    return ""
+
+
 def headline_model(cfg: Config, results: dict | None) -> str:
     champ = (results or {}).get("champion")
     if champ and champ.get("model") in cfg.models:

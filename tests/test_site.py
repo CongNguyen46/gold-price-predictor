@@ -1,3 +1,4 @@
+import html as htmllib
 from datetime import UTC, datetime
 
 import numpy as np
@@ -277,3 +278,43 @@ def test_site_backtest_escapes_model_names(
     assert "&lt;b&gt;x&lt;/b&gt;" in html
     assert "<b>x</b>" not in html
     assert "<strong>" in html
+
+
+CAVEAT = 'Backtest: this model doesn\'t beat the naive "tomorrow = today" forecast; see the backtest section.'
+
+
+def _caveat_site(tmp_path, prices, log, cfg, empty_scores, empty_summary, bt):
+    path = build_site(
+        prices, log, empty_scores, empty_summary, cfg, tmp_path, BUILT, backtest=bt
+    )
+    return htmllib.unescape(_html(path))
+
+
+def _ridge_champ(beats):
+    return {
+        "model": "ridge", "mae_ratio_vs_naive": 0.98 if beats else 1.02,
+        "dm_stat": 0.5, "dm_pvalue": 0.6, "beats_naive": beats, "significant": False,
+    }
+
+
+def test_site_headline_caveat_when_champion_does_not_beat_naive(
+    tmp_path, prices, log, cfg, empty_scores, empty_summary
+):
+    page = _caveat_site(
+        tmp_path, prices, log, cfg, empty_scores, empty_summary, _bt(_ridge_champ(False))
+    )
+    assert CAVEAT in page
+    assert page.index("Model: ridge") < page.index(CAVEAT) < page.index("Last close")
+
+
+@pytest.mark.parametrize("case", ["no results", "beats naive", "fell back"])
+def test_site_no_headline_caveat(
+    tmp_path, prices, log, cfg, empty_scores, empty_summary, case
+):
+    bt = {
+        "no results": None,
+        "beats naive": _bt(_ridge_champ(True)),
+        "fell back": _bt({**_ridge_champ(False), "model": "zzz"}),
+    }[case]
+    page = _caveat_site(tmp_path, prices, log, cfg, empty_scores, empty_summary, bt)
+    assert "this model doesn't beat" not in page
