@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gold Price Predictor</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:860px;margin:0 auto;padding:1rem;color:#222}
+h1{font-size:1.4rem}
+.headline{font-size:1.6rem;margin:.5rem 0}
+.muted{color:#666;font-size:.9rem}
+#stale-warning{background:#fff3cd;border:1px solid #e0b100;padding:.6rem;margin:1rem 0}
+table{border-collapse:collapse;width:100%}
+th,td{border-bottom:1px solid #ddd;padding:.3rem .5rem;text-align:right}
+th:first-child,td:first-child{text-align:left}
+footer{margin-top:2rem;font-size:.85rem;color:#666}
+</style>
+</head>
+<body data-latest-as-of="{{ latest_as_of }}">
+<h1>Gold Price Predictor</h1>
+<div id="stale-warning" hidden>Warning: forecasts look stale (no update in more than 3 weekdays).</div>
+
+<section>
+{% if headline %}
+<div class="headline">
+  {{ headline.target_date }}: ${{ "{:,.2f}".format(headline.pred_price) }}
+  ({{ "{:+.2f}".format(headline.pct_change) }}%)
+</div>
+<div class="muted">Model: {{ headline.model }} &middot; forecast made from data as of {{ headline.as_of }}</div>
+{% else %}
+<div class="headline">No forecast yet</div>
+<div class="muted">Model: {{ headline_model }}</div>
+{% endif %}
+<p>Last close ({{ last_close_date }}): ${{ "{:,.2f}".format(last_close) }}</p>
+</section>
+
+<section>
+{{ chart_html|safe }}
+</section>
+
+<section>
+<h2>Live track record</h2>
+{% if summary %}
+<table>
+<thead><tr><th>Model</th><th>N</th><th>MAE</th><th>RMSE</th><th>MAPE %</th><th>MAE vs naive</th><th>Hit rate</th></tr></thead>
+<tbody>
+{% for r in summary %}
+<tr><td>{{ r.model }}</td><td>{{ r.n }}</td><td>{{ "%.2f"|format(r.mae) }}</td><td>{{ "%.2f"|format(r.rmse) }}</td><td>{{ "%.2f"|format(r.mape) }}</td><td>{{ "%.2f"|format(r.mae_ratio_vs_naive) }}</td><td>{{ "%.0f"|format(r.hit_rate * 100) }}%</td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% else %}
+<p>No scored forecasts yet.</p>
+{% endif %}
+</section>
+
+<footer>
+<p>Last updated {{ built }}</p>
+<p>Not financial advice.{% if repo_url %} <a href="{{ repo_url }}">GitHub repository</a>{% endif %}</p>
+</footer>
+
+<script>
+(function () {
+  var asOf = document.body.dataset.latestAsOf;
+  if (!asOf) return;
+  var p = asOf.split("-");
+  var d = new Date(+p[0], +p[1] - 1, +p[2]);
+  var now = new Date();
+  var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  var n = 0;
+  for (d.setDate(d.getDate() + 1); d <= today; d.setDate(d.getDate() + 1)) {
+    var w = d.getDay();
+    if (w !== 0 && w !== 6) n++;
+  }
+  if (n > 3) document.getElementById("stale-warning").hidden = false;
+})();
+</script>
+</body>
+</html>
