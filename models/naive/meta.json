@@ -1,0 +1,8 @@
+{
+  "name": "naive",
+  "trained_through": "2026-12-15",
+  "features": [],
+  "hyperparameters": {},
+  "seed": 42,
+  "git_sha": "923a9d90813a6bb74f5f8f501649ec398acd033c"
+}
