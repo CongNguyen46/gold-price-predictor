@@ -19,6 +19,12 @@ https://<user>.github.io/gold-price-predictor/
 - Score past forecasts against what actually happened (`data/forecasts/scores.csv`).
 - Render a static site from the log and scores, published with GitHub Pages.
 
+Dates and data handling:
+
+- `as_of_date` is the latest completed gold session. A bar is complete once New York time passes 17:00 on its date; bars dated later (Globex reopens at 18:00 and starts the next day's bar) are dropped.
+- `target_date` = next US exchange session (approximate calendar; scoring always uses the first actual close after `as_of_date`).
+- A missing high or low on a bar is set to that bar's close (so its high-low range is 0), and a missing volume counts as no volume change; neither drops the day. A bar with a missing close is dropped. If the latest completed gold bar cannot be turned into features (for example, an exogenous series is more than 3 days stale), the daily run fails instead of silently skipping the day.
+
 ## Run it locally
 
 ```

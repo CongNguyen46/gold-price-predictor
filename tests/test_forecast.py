@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 from conftest import make_prices
 
+from goldpred.calendar import next_session
 from goldpred.config import Config
 from goldpred.features import build_features
 from goldpred.forecast import make_forecast_rows
@@ -49,9 +50,11 @@ def test_one_row_per_model_from_last_row(tmp_path: Path):
 
 def test_friday_targets_monday(tmp_path: Path):
     feats, models = _setup(tmp_path)
-    feats = feats.iloc[:-1]
-    while feats.index[-1].weekday() != 4:
-        feats = feats.iloc[:-1]
+    feats = feats.copy()
+    # Re-date so the last row is Friday 2026-12-18 (no holiday on Monday 12-21).
+    # The synthetic history's own last Friday, 2023-02-17, is followed by
+    # Presidents' Day, so it would correctly target Tuesday instead.
+    feats.index = pd.bdate_range(end="2026-12-18", periods=len(feats), name="Date")
     rows = make_forecast_rows(feats, models, CFG, RUN, "abc123")
     assert pd.Timestamp(rows[0]["as_of_date"]).weekday() == 4
     assert pd.Timestamp(rows[0]["target_date"]).weekday() == 0
@@ -65,8 +68,18 @@ def test_horizon_uses_business_days(tmp_path: Path):
     feats, models = _setup(tmp_path, cfg)
     rows = make_forecast_rows(feats, models, cfg, RUN, "abc123")
     assert rows[0]["horizon"] == "5"
-    expected = feats.index[-1] + pd.offsets.BDay(5)
-    assert rows[0]["target_date"] == expected.date().isoformat()
+    expected = next_session(feats.index[-1].date(), 5)
+    assert rows[0]["target_date"] == expected.isoformat()
+
+
+def test_target_date_skips_exchange_holidays(tmp_path: Path):
+    feats, models = _setup(tmp_path)
+    feats = feats.copy()
+    # Re-date the history so the last row is Thursday 2026-12-24.
+    feats.index = pd.bdate_range(end="2026-12-24", periods=len(feats), name="Date")
+    rows = make_forecast_rows(feats, models, CFG, RUN, "abc123")
+    assert rows[0]["as_of_date"] == "2026-12-24"
+    assert rows[0]["target_date"] == "2026-12-28"
 
 
 def test_pred_price_matches_return(tmp_path: Path):

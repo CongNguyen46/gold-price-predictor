@@ -4,8 +4,8 @@ import math
 from datetime import UTC, datetime
 
 import pandas as pd
-from pandas.tseries.offsets import BDay
 
+from goldpred.calendar import next_session
 from goldpred.config import Config
 from goldpred.models import Model
 
@@ -22,7 +22,7 @@ def make_forecast_rows(
         raise ValueError("run_utc must be timezone-aware")
     last = features.iloc[[-1]]
     as_of = last.index[0]
-    target = as_of + BDay(cfg.horizon)
+    target = next_session(as_of.date(), cfg.horizon)
     last_close = float(last["close"].iloc[0])
     run = run_utc.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     rows = []
@@ -39,7 +39,7 @@ def make_forecast_rows(
             {
                 "run_utc": run,
                 "as_of_date": as_of.date().isoformat(),
-                "target_date": target.date().isoformat(),
+                "target_date": target.isoformat(),
                 "horizon": str(cfg.horizon),
                 "model": name,
                 "model_version": str(meta["trained_through"]),
