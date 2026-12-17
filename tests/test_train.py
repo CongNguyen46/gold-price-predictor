@@ -1,4 +1,5 @@
 import json
+import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -54,3 +55,37 @@ def test_current_git_sha_never_raises(monkeypatch):
     monkeypatch.delenv("GITHUB_SHA")
     monkeypatch.setenv("PATH", "")
     assert current_git_sha() == "unknown"
+
+
+def _git(cwd: Path, *args: str) -> str:
+    out = subprocess.run(
+        ["git", *args], cwd=cwd, capture_output=True, text=True, check=True
+    )
+    return out.stdout.strip()
+
+
+def test_current_git_sha_marks_dirty_tree_off_ci(tmp_path: Path, monkeypatch):
+    monkeypatch.delenv("GITHUB_SHA", raising=False)
+    _git(tmp_path, "init", "-q")
+    (tmp_path / "a.txt").write_text("1")
+    _git(tmp_path, "add", "a.txt")
+    _git(
+        tmp_path, "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+        "commit", "-q", "-m", "init",
+    )  # fmt: skip
+    head = _git(tmp_path, "rev-parse", "HEAD")
+    monkeypatch.chdir(tmp_path)
+    assert current_git_sha() == head
+    (tmp_path / "a.txt").write_text("2")
+    assert current_git_sha() == f"{head}-dirty"
+    (tmp_path / "a.txt").write_text("1")
+    (tmp_path / "new.txt").write_text("x")  # untracked files count too
+    assert current_git_sha() == f"{head}-dirty"
+
+
+def test_current_git_sha_on_ci_ignores_dirty_tree(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("GITHUB_SHA", "cafef00d")
+    _git(tmp_path, "init", "-q")
+    (tmp_path / "x.txt").write_text("x")
+    monkeypatch.chdir(tmp_path)
+    assert current_git_sha() == "cafef00d"

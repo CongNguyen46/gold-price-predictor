@@ -37,9 +37,14 @@ These prove that the log was not quietly edited after the fact and that forecast
 
 ## Going live
 
-1. Create a public GitHub repo named `gold-price-predictor`, add it as `origin` and push `main`.
-2. Settings > Pages > Source: "GitHub Actions".
-3. Settings > Branches: protect `main` against force-pushes and deletion, and allow `github-actions[bot]` to push.
-4. Actions > "daily" > Run workflow.
+The forecast log is permanent once published, so the order matters. Every log row records the `git_sha` of the code that made it, and the log starts empty (`data/forecasts/` holds only a `.gitkeep`) so that no row points at a commit that is later rewritten.
+
+1. Fix the commit author email/history (this rewrites every commit SHA, so it must happen before anything records a SHA that matters).
+2. Retrain from the new HEAD (`uv run goldpred train`) and commit `models/`, so each `meta.json` carries a real, clean `git_sha`.
+3. Create a public GitHub repo named `gold-price-predictor`, add it as `origin`, and push `main`. In Settings > Pages, set Source to "GitHub Actions".
+4. Run Actions > "daily" > Run workflow by hand. This first Actions run writes the genesis rows of the log with the real `GITHUB_SHA`.
+5. Turn on branch protection: Settings > Branches, protect `main` against force-pushes and deletion, and allow `github-actions[bot]` to push.
 
 Expected result: a green run, a `forecast: <date>` commit, and the dashboard live at the link above.
+
+Outside CI, `git_sha` gets a `-dirty` suffix when the working tree has uncommitted or untracked changes.
