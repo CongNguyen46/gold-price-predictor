@@ -1,14 +1,17 @@
 import math
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
+import pytest
 from conftest import make_prices
 
 from goldpred.config import Config
 from goldpred.features import build_features
 from goldpred.forecast import make_forecast_rows
 from goldpred.forecast_log import LOG_COLUMNS, append_rows, read_log, verify_chain
+from goldpred.models import Model
 from goldpred.train import load_models, train_all
 
 CFG = Config(
@@ -80,3 +83,53 @@ def test_rows_are_accepted_by_append_rows(tmp_path: Path):
     log = tmp_path / "log.csv"
     assert append_rows(log, rows) == len(models)
     verify_chain(read_log(log))
+
+
+class _Stub(Model):
+    def __init__(self, value: float) -> None:
+        self.value = value
+
+    def fit(self, train, seed):
+        return self
+
+    def predict(self, X):
+        return np.full(len(X), self.value)
+
+    def save(self, dir):
+        pass
+
+    @classmethod
+    def load(cls, dir):
+        return cls(0.0)
+
+
+def test_non_finite_prediction_raises(tmp_path: Path):
+    feats, models = _setup(tmp_path)
+    models = {**models, "bad": (_Stub(float("nan")), {"trained_through": "x"})}
+    with pytest.raises(ValueError, match="non-finite forecast for bad"):
+        make_forecast_rows(feats, models, CFG, RUN, "abc123")
+    models["bad"] = (_Stub(float("inf")), {"trained_through": "x"})
+    with pytest.raises(ValueError, match="non-finite forecast for bad"):
+        make_forecast_rows(feats, models, CFG, RUN, "abc123")
+
+
+def test_run_utc_converted_from_offset(tmp_path: Path):
+    feats, models = _setup(tmp_path)
+    run = datetime(2026, 12, 18, 5, 41, 5, tzinfo=timezone(timedelta(hours=7)))
+    rows = make_forecast_rows(feats, models, CFG, run, "abc123")
+    assert rows[0]["run_utc"] == "2026-12-17T22:41:05Z"
+
+
+def test_naive_run_utc_rejected(tmp_path: Path):
+    feats, models = _setup(tmp_path)
+    with pytest.raises(ValueError, match="timezone-aware"):
+        make_forecast_rows(feats, models, CFG, datetime(2026, 12, 17), "abc123")
+
+
+def test_pred_price_exact_format(tmp_path: Path):
+    feats, _ = _setup(tmp_path)
+    models = {"stub": (_Stub(0.123456789), {"trained_through": "x"})}
+    (r,) = make_forecast_rows(feats, models, CFG, RUN, "abc123")
+    last_close = float(feats["close"].iloc[-1])
+    assert r["pred_return"] == "0.12345679"
+    assert r["pred_price"] == f"{last_close * math.exp(0.123456789):.4f}"

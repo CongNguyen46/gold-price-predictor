@@ -18,6 +18,8 @@ def make_forecast_rows(
     git_sha: str,
 ) -> list[dict[str, str]]:
     """One row per model, forecast from the last feature row."""
+    if run_utc.tzinfo is None:
+        raise ValueError("run_utc must be timezone-aware")
     last = features.iloc[[-1]]
     as_of = last.index[0]
     target = as_of + BDay(cfg.horizon)
@@ -26,6 +28,13 @@ def make_forecast_rows(
     rows = []
     for name, (model, meta) in models.items():
         pred_return = float(model.predict(last)[0])
+        pred_price = (
+            last_close * math.exp(pred_return)
+            if math.isfinite(pred_return)
+            else math.nan
+        )
+        if not all(math.isfinite(v) for v in (pred_return, last_close, pred_price)):
+            raise ValueError(f"non-finite forecast for {name}")
         rows.append(
             {
                 "run_utc": run,
@@ -35,7 +44,7 @@ def make_forecast_rows(
                 "model": name,
                 "model_version": str(meta["trained_through"]),
                 "pred_return": f"{pred_return:.8f}",
-                "pred_price": f"{last_close * math.exp(pred_return):.4f}",
+                "pred_price": f"{pred_price:.4f}",
                 "last_close": f"{last_close:.4f}",
                 "git_sha": git_sha,
             }
