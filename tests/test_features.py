@@ -47,11 +47,38 @@ def test_ret_lag_1_is_todays_return():
 
 def test_zero_volume_does_not_drop_rows():
     prices = make_prices()
-    prices.iloc[-1, prices.columns.get_loc("volume")] = 0.0
-    prices.iloc[-2, prices.columns.get_loc("volume")] = 0.0
+    # volume_change is lagged a day, so zeros on days -2/-3 reach the last row
+    # as 0/0 (NaN -> 0); the zero on day -4 makes day -3's change x/0 (inf -> 0).
+    for k in (2, 3, 4):
+        prices.iloc[-k, prices.columns.get_loc("volume")] = 0.0
     feats = build_features(prices)
     assert feats.index[-1] == prices.index[-1]
     assert feats["volume_change"].iloc[-1] == 0.0
+    assert feats["volume_change"].iloc[-2] == 0.0
+    assert np.isfinite(feats["volume_change"]).all()
+
+
+def test_volume_change_is_previous_days_change():
+    # Yahoo's latest-bar volume is often a placeholder (a copy of the previous
+    # day's), so the forecast row must not read today's volume.
+    prices = make_prices()
+    feats = build_features(prices)
+    vol = prices["volume"]
+    expected = (vol.shift(1) / vol.shift(2) - 1).loc[feats.index]
+    np.testing.assert_allclose(feats["volume_change"], expected)
+
+    bumped = prices.copy()
+    bumped.iloc[-1, bumped.columns.get_loc("volume")] *= 7
+    assert build_features(bumped)["volume_change"].iloc[-1] == feats[
+        "volume_change"
+    ].iloc[-1]
+
+
+def test_nan_volume_on_latest_day_keeps_row():
+    prices = make_prices()
+    prices.iloc[-1, prices.columns.get_loc("volume")] = np.nan
+    feats = build_features(prices)
+    assert feats.index[-1] == prices.index[-1]
     assert np.isfinite(feats["volume_change"]).all()
 
 

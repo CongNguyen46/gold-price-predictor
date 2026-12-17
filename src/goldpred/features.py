@@ -54,10 +54,16 @@ def build_features(prices: pd.DataFrame) -> pd.DataFrame:
     cols["close_sma20_ratio"] = close / close.rolling(20).mean()
     cols["close_sma50_ratio"] = close / close.rolling(50).mean()
     cols["hl_range"] = (prices["high"] - prices["low"]) / close
-    # Zero volume makes pct change inf/NaN; treat as "no change" so rows are not dropped.
+    # Yesterday's volume change: Yahoo's latest-bar volume is often a placeholder
+    # (a copy of the previous day's), so the forecast row must not read today's.
+    # Zero or missing volume makes the change inf/NaN; treat it as "no change"
+    # so rows are not dropped.
     vol = prices["volume"]
     cols["volume_change"] = (
-        (vol / vol.shift(1) - 1).replace([np.inf, -np.inf], np.nan).fillna(0.0)
+        (vol / vol.shift(1) - 1)
+        .replace([np.inf, -np.inf], np.nan)
+        .shift(1)
+        .fillna(0.0)
     )
 
     for name in ("dxy", "spx", "vix"):
