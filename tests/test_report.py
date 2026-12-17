@@ -125,7 +125,16 @@ def _res(champion, y=2):
                      "hit_rate": None, "mae_ratio_vs_naive": None, "dm_stat": None,
                      "dm_pvalue": None},
                 ],
-            }
+            },
+            "recent": {
+                "start": "2024-12-18",
+                "end": "2026-12-17",
+                "rows": [
+                    {"model": "naive", "n": 4, "mae": 5.0, "rmse": 6.0, "mape": 0.3,
+                     "hit_rate": None, "mae_ratio_vs_naive": None, "dm_stat": None,
+                     "dm_pvalue": None},
+                ],
+            },
         },
         "champion": champion,
     }
@@ -245,6 +254,7 @@ def test_drift_sentence_says_worse_when_dm_stat_positive():
 def test_table_ratios_three_decimals_and_dm_direction():
     t = render_backtest_section(_real())
     assert "| DM p-value vs naive (direction) |" in t
+    t = t[t.index("**Full test period") :]  # the full-period table
     assert "| drift | 502 | 23.57 | " in t
     drift = next(ln for ln in t.splitlines() if ln.startswith("| drift"))
     assert drift.endswith("| 0.998 | 0.023 (better) |")
@@ -252,6 +262,67 @@ def test_table_ratios_three_decimals_and_dm_direction():
     assert lgbm.endswith("| 1.019 | 0.047 (worse) |")
     naive = next(ln for ln in t.splitlines() if ln.startswith("| naive"))
     assert naive.endswith("| — | — | — |")
+
+
+def test_two_tables_recent_first_with_real_dates():
+    t = render_backtest_section(_real())
+    intro = (
+        "Walk-forward backtest, refit every 21 trading days; predictions from "
+        "2020-01-02 to 2026-12-15."
+    )
+    recent = (
+        "**Last 2 years (2024-12-17 to 2026-12-15): the champion is chosen on this "
+        "period.**"
+    )
+    full = "**Full test period (2020-01-02 to 2026-12-15).**"
+    assert t.startswith(intro + "\n")
+    i, j = t.index(recent), t.index(full)
+    assert i < j
+    header = "| Model | Days | MAE | RMSE | MAPE |"
+    assert t.count(header) == 2
+    # The recent table holds the recent ratios, the full table the full ones.
+    lgbm_lines = [ln for ln in t.splitlines() if ln.startswith("| lgbm")]
+    assert len(lgbm_lines) == 2
+    assert t.index(lgbm_lines[0]) < j and "| 1.001 | 0.930 (worse) |" in lgbm_lines[0]
+    assert t.index(lgbm_lines[1]) > j and "| 1.019 | 0.047 (worse) |" in lgbm_lines[1]
+    # The champion paragraph sits right under the table it is chosen on.
+    k = t.index("No eligible model beats")
+    assert t.index(lgbm_lines[0]) < k < j
+
+
+def test_load_results_accepts_real_shape_and_validates_recent(tmp_path):
+    path = tmp_path / "r.json"
+    path.write_text(json.dumps(_real()))
+    assert load_results(path)["champion"]["model"] == "lgbm"
+    res = _real()
+    del res["periods"]["recent"]
+    path.write_text(json.dumps(res))
+    with pytest.raises(ValueError, match="recent"):
+        load_results(path)
+    res = _real()
+    del res["periods"]["recent"]["end"]
+    path.write_text(json.dumps(res))
+    with pytest.raises(ValueError, match="periods.recent.end"):
+        load_results(path)
+    res = _real()
+    del res["periods"]["recent"]["rows"][2]["dm_stat"]
+    path.write_text(json.dumps(res))
+    with pytest.raises(ValueError, match="dm_stat"):
+        load_results(path)
+    res = _real()
+    res["periods"]["recent"]["rows"] = {}
+    path.write_text(json.dumps(res))
+    with pytest.raises(ValueError, match="periods.recent.rows"):
+        load_results(path)
+
+
+def test_load_results_huge_number_is_a_value_error(tmp_path):
+    path = tmp_path / "r.json"
+    res = _real()
+    res["periods"]["recent"]["rows"][0]["n"] = 10**400  # hand-edited, 401 digits
+    path.write_text(json.dumps(res))
+    with pytest.raises(ValueError):
+        load_results(path)
 
 
 def test_render_title_table_and_dash():
@@ -276,6 +347,7 @@ def test_write_report_json_and_idempotent(tmp_path):
     md = (tmp_path / "results.md").read_text()
     assert md.startswith("# Backtest results\n")
     assert render_backtest_section(loaded) in md
+    assert load_results(tmp_path / "results.json") == loaded  # real output loads
     assert (tmp_path / "predictions.csv").read_text().splitlines()[0] == ",".join(PRED_COLUMNS)
     first = [(tmp_path / n).read_bytes() for n in ("results.json", "results.md", "predictions.csv")]
     write_report(res, preds, tmp_path)

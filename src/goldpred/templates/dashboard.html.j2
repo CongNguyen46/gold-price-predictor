@@ -58,15 +58,18 @@ footer{margin-top:2rem;font-size:.85rem;color:#666}
 <section>
 <h2>Backtest</h2>
 <p class="muted">{{ backtest.intro }}</p>
+{% for t in backtest.tables %}
+<p>{{ t.title_html }}</p>
 <table>
 <thead><tr>{% for c in backtest.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>
 <tbody>
-{% for r in backtest.rows %}
+{% for r in t.rows %}
 <tr><td>{{ r.model }}</td><td>{{ r.n }}</td><td>{{ r.mae }}</td><td>{{ r.rmse }}</td><td>{{ r.mape }}</td><td>{{ r.hit }}</td><td>{{ r.ratio }}</td><td>{{ r.dm }}</td></tr>
 {% endfor %}
 </tbody>
 </table>
-<p>{{ backtest.champion_html }}</p>
+{% if t.champion_text %}<p>{{ t.champion_html }}</p>{% endif %}
+{% endfor %}
 </section>
 {% endif %}
 

@@ -177,12 +177,11 @@ def _champion_core(results: dict) -> str:
     return head + f"but a Diebold–Mariano test can't tell that apart from luck (p = {p})."
 
 
-def backtest_view(results: dict) -> dict:
-    """Formatted pieces of the backtest table, shared by Markdown and HTML."""
-    rows = []
-    for r in results["periods"]["full"]["rows"]:
+def _table_rows(rows: list[dict]) -> list[dict]:
+    out = []
+    for r in rows:
         hit = _fmt(r["hit_rate"], ".1f", 100)
-        rows.append(
+        out.append(
             {
                 "model": r["model"],
                 "n": _fmt(r["n"], ".0f"),
@@ -194,14 +193,39 @@ def backtest_view(results: dict) -> dict:
                 "dm": _dm_cell(r["dm_pvalue"], r["dm_stat"]),
             }
         )
+    return out
+
+
+def backtest_view(results: dict) -> dict:
+    """Formatted pieces of the backtest section, shared by Markdown and HTML.
+
+    Two tables, recent first (the champion is chosen on it), then the full
+    test period. Titles use Markdown **bold**; the HTML side converts it.
+    """
+    full = results["periods"]["full"]
+    recent = results["periods"]["recent"]
+    y = results["recent_years"]
     return {
         "intro": (
-            f"Walk-forward backtest, {results['test_start']} to {results['data_end']}, "
-            f"refit every {results['refit_every']} trading days."
+            f"Walk-forward backtest, refit every {results['refit_every']} trading "
+            f"days; predictions from {full['start']} to {full['end']}."
         ),
         "columns": COLUMNS,
-        "rows": rows,
-        "champion_text": _champion_text(results),
+        "tables": [
+            {
+                "title": (
+                    f"**Last {y} years ({recent['start']} to {recent['end']}): "
+                    "the champion is chosen on this period.**"
+                ),
+                "rows": _table_rows(recent["rows"]),
+                "champion_text": _champion_text(results),
+            },
+            {
+                "title": f"**Full test period ({full['start']} to {full['end']}).**",
+                "rows": _table_rows(full["rows"]),
+                "champion_text": "",
+            },
+        ],
     }
 
 
@@ -210,15 +234,18 @@ _CELLS = ("model", "n", "mae", "rmse", "mape", "hit", "ratio", "dm")
 
 def render_backtest_section(results: dict) -> str:
     view = backtest_view(results)
-    lines = [
-        view["intro"],
-        "",
-        "| " + " | ".join(view["columns"]) + " |",
-        "|---|" + "---:|" * (len(view["columns"]) - 1),
-    ]
-    for r in view["rows"]:
-        lines.append("| " + " | ".join(r[c] for c in _CELLS) + " |")
-    lines += ["", view["champion_text"]]
+    lines = [view["intro"]]
+    for table in view["tables"]:
+        lines += [
+            "",
+            table["title"],
+            "",
+            "| " + " | ".join(view["columns"]) + " |",
+            "|---|" + "---:|" * (len(view["columns"]) - 1),
+        ]
+        lines += ["| " + " | ".join(r[c] for c in _CELLS) + " |" for r in table["rows"]]
+        if table["champion_text"]:
+            lines += ["", table["champion_text"]]
     return "\n".join(lines)
 
 
@@ -242,7 +269,7 @@ def load_results(path: Path) -> dict | None:
         raise ValueError(f"{path} has no 'champion' key")
     try:
         _check_structure(data)
-    except (KeyError, TypeError, AttributeError) as exc:
+    except (KeyError, TypeError, AttributeError, OverflowError) as exc:
         raise ValueError(f"{path} has an unexpected structure: {exc!r}") from exc
     return data
 
@@ -264,17 +291,17 @@ def _check_structure(data: dict) -> None:
         for key in _CHAMPION_KEYS:
             if key not in champ:
                 raise KeyError(f"champion.{key}")
-    full = data["periods"]["full"]
-    for key in ("start", "end"):
-        if key not in full:
-            raise KeyError(f"periods.full.{key}")
-    rows = full["rows"]
-    if not isinstance(rows, list):
-        raise TypeError("periods.full.rows must be a list")
-    for row in rows:
-        for col in METRIC_COLUMNS:
-            if col not in row:
-                raise KeyError(f"row.{col}")
+    for name in ("full", "recent"):
+        period = data["periods"][name]
+        for key in ("start", "end", "rows"):
+            if key not in period:
+                raise KeyError(f"periods.{name}.{key}")
+        if not isinstance(period["rows"], list):
+            raise TypeError(f"periods.{name}.rows must be a list")
+        for row in period["rows"]:
+            for col in METRIC_COLUMNS:
+                if col not in row:
+                    raise KeyError(f"periods.{name}.rows[].{col}")
     backtest_view(data)  # the renderers must work on it
 
 

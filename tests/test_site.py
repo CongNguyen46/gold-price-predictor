@@ -179,12 +179,17 @@ def _bt(champion):
         dict(zip(keys, ["naive", 100, 10.0, 12.0, 0.5, None, 1.0, None, None])),
         dict(zip(keys, ["lgbm", 100, 10.5, 12.5, 0.52, 0.51, 1.05, 1.2, 0.23])),
     ]
+    recent = [dict(r) for r in rows]
+    recent[1].update(mae_ratio_vs_naive=1.0123, dm_stat=0.4, dm_pvalue=0.61)
     return {
         "data_end": "2026-12-16",
         "test_start": "2020-01-01",
         "refit_every": 21,
         "recent_years": 2,
-        "periods": {"full": {"rows": rows}},
+        "periods": {
+            "full": {"start": "2020-01-02", "end": "2026-12-15", "rows": rows},
+            "recent": {"start": "2024-12-17", "end": "2026-12-15", "rows": recent},
+        },
         "champion": champion,
     }
 
@@ -213,6 +218,36 @@ def test_site_backtest_section_when_nothing_beats_naive(
     assert html.index("Live track record") < html.index("<h2>Backtest</h2>")
 
 
+def test_site_backtest_shows_recent_then_full_table(
+    tmp_path, prices, log, cfg, empty_scores, empty_summary
+):
+    champ = {
+        "model": "lgbm", "mae_ratio_vs_naive": 1.0123, "dm_stat": 0.4,
+        "dm_pvalue": 0.61, "beats_naive": False, "significant": False,
+    }
+    html = _html(
+        build_site(
+            prices, log, empty_scores, empty_summary, cfg, tmp_path, BUILT,
+            backtest=_bt(champ),
+        )
+    )
+    section = html[html.index("<h2>Backtest</h2>") :]
+    assert (
+        "Walk-forward backtest, refit every 21 trading days; predictions from "
+        "2020-01-02 to 2026-12-15."
+    ) in section
+    recent = section.index(
+        "<strong>Last 2 years (2024-12-17 to 2026-12-15): the champion is chosen "
+        "on this period.</strong>"
+    )
+    full = section.index("<strong>Full test period (2020-01-02 to 2026-12-15).</strong>")
+    assert recent < full
+    assert section.count("<table>") == 2
+    assert recent < section.index("<td>1.012</td><td>0.610 (worse)</td>") < full
+    assert full < section.index("<td>1.050</td><td>0.230 (worse)</td>")
+    assert "**" not in section
+
+
 def test_site_without_backtest_has_no_backtest_heading(
     tmp_path, prices, log, cfg, empty_scores, empty_summary
 ):
@@ -232,6 +267,7 @@ def test_site_backtest_escapes_model_names(
         }
     )
     bt["periods"]["full"]["rows"][1]["model"] = "<b>x</b>"
+    bt["periods"]["recent"]["rows"][1]["model"] = "<b>x</b>"
     html = _html(
         build_site(
             prices, log, empty_scores, empty_summary, cfg, tmp_path, BUILT,

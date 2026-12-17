@@ -27,6 +27,11 @@ def _fmt(value, spec: str = ".2f", scale: float = 1.0) -> str:
     return format(x * scale, spec)
 
 
+def _md_bold(text: str) -> Markup:
+    """Escape first, then turn the report's **bold** markers into <strong>."""
+    return Markup(re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", str(escape(text))))
+
+
 def _headline(log: pd.DataFrame, model: str) -> dict | None:
     rows = log[log["model"] == model]
     if rows.empty:
@@ -87,10 +92,9 @@ def build_site(
     view = None
     if backtest is not None:
         view = backtest_view(backtest)
-        # Escape first, then turn the report's **bold** markers into <strong>.
-        view["champion_html"] = Markup(
-            re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", str(escape(view["champion_text"])))
-        )
+        for table in view["tables"]:
+            table["title_html"] = _md_bold(table["title"])
+            table["champion_html"] = _md_bold(table["champion_text"])
     html = env.get_template("dashboard.html.j2").render(
         headline=headline,
         headline_model=cfg.headline_model,
