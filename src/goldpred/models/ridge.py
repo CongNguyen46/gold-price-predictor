@@ -14,6 +14,7 @@ from goldpred.models.base import Model
 
 class RidgeModel(Model):
     name: ClassVar[str] = "ridge"
+    feature_columns: ClassVar[list[str]] = FEATURE_COLUMNS
 
     def __init__(self, est: Pipeline | None = None) -> None:
         self.est = est
@@ -26,6 +27,10 @@ class RidgeModel(Model):
     def predict(self, X: pd.DataFrame) -> np.ndarray:
         assert self.est is not None, "model is not fitted"
         return self.est.predict(X[FEATURE_COLUMNS])
+
+    def hyperparameters(self) -> dict:
+        assert self.est is not None, "model is not fitted"
+        return {"alpha": self.est.named_steps["ridge"].alpha}
 
     def save(self, dir: Path) -> None:
         joblib.dump(self.est, dir / "model.joblib")

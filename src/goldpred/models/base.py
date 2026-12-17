@@ -10,6 +10,11 @@ import pandas as pd
 
 class Model(ABC):
     name: ClassVar[str]
+    feature_columns: ClassVar[list[str]] = []
+
+    def hyperparameters(self) -> dict:
+        """Hyperparameters of the fitted model, recorded in meta.json."""
+        return {}
 
     @abstractmethod
     def fit(self, train: pd.DataFrame, seed: int) -> Self:

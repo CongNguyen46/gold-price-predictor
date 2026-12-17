@@ -12,6 +12,7 @@ from goldpred.models.base import Model
 
 class LgbmModel(Model):
     name: ClassVar[str] = "lgbm"
+    feature_columns: ClassVar[list[str]] = FEATURE_COLUMNS
 
     def __init__(self, est: LGBMRegressor | None = None) -> None:
         self.est = est
@@ -30,6 +31,11 @@ class LgbmModel(Model):
     def predict(self, X: pd.DataFrame) -> np.ndarray:
         assert self.est is not None, "model is not fitted"
         return self.est.predict(X[FEATURE_COLUMNS])
+
+    def hyperparameters(self) -> dict:
+        assert self.est is not None, "model is not fitted"
+        params = self.est.get_params()
+        return {k: params[k] for k in ("n_estimators", "learning_rate", "num_leaves")}
 
     def save(self, dir: Path) -> None:
         joblib.dump(self.est, dir / "model.joblib")

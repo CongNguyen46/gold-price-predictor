@@ -14,6 +14,7 @@ class V1LinearModel(Model):
     """The original assignment setup: linear regression of next close on 5 lagged closes."""
 
     name: ClassVar[str] = "v1_linear"
+    feature_columns: ClassVar[list[str]] = V1_COLUMNS
 
     def __init__(self, est: LinearRegression | None = None) -> None:
         self.est = est
