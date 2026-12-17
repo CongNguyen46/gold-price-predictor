@@ -17,6 +17,8 @@ from goldpred.site import CHART_MONTHS, _fmt
 
 MARK_START = "<!-- goldpred:latest:start -->"
 MARK_END = "<!-- goldpred:latest:end -->"
+BT_START = "<!-- goldpred:backtest:start -->"
+BT_END = "<!-- goldpred:backtest:end -->"
 
 WIDTH, HEIGHT = 800, 320
 PAD_L, PAD_R, PAD_T, PAD_B = 60, 20, 20, 40
@@ -73,7 +75,9 @@ def render_section(
     return "\n".join(lines)
 
 
-def update_readme(path: Path, section: str) -> bool:
+def update_readme(
+    path: Path, section: str, start: str = MARK_START, end: str = MARK_END
+) -> bool:
     """Replace the text between the markers. Returns True if the file changed.
 
     A missing file or missing markers is not an error: the README is
@@ -82,11 +86,11 @@ def update_readme(path: Path, section: str) -> bool:
     if not path.exists():
         return False
     text = path.read_text(encoding="utf-8")
-    start = text.find(MARK_START)
-    end = text.find(MARK_END, start + len(MARK_START)) if start != -1 else -1
-    if start == -1 or end == -1:
+    i = text.find(start)
+    j = text.find(end, i + len(start)) if i != -1 else -1
+    if i == -1 or j == -1:
         return False
-    new = text[: start + len(MARK_START)] + "\n" + section + "\n" + text[end:]
+    new = text[: i + len(start)] + "\n" + section + "\n" + text[j:]
     if new == text:
         return False
     path.write_text(new, encoding="utf-8")

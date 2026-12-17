@@ -4,6 +4,7 @@ import time
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from datetime import time as dtime
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -102,7 +103,9 @@ def fetch_prices(
         ex = _clean(_download_with_retry(ticker, cfg.start, downloader, sleep))
         _require_columns(ticker, ex, ["Close"])
         # Forward-fill from the exog's own prior dates onto gold's calendar.
-        out[name] = ex["Close"].dropna().reindex(gold.index, method="ffill", limit=FFILL_LIMIT)
+        out[name] = (
+            ex["Close"].dropna().reindex(gold.index, method="ffill", limit=FFILL_LIMIT)
+        )
 
     out = out.dropna(subset=list(cfg.exog))
     # The latest completed gold bar with a close, before exog-based dropping.
@@ -136,3 +139,17 @@ def validate_prices(prices: pd.DataFrame, last_logged_as_of: date | None) -> lis
         )
     jumps = prices["close"].pct_change().abs() > JUMP_THRESHOLD
     return [d.date() for d in prices.index[jumps]]
+
+
+def save_snapshot(prices: pd.DataFrame, path: Path) -> None:
+    """Write the price frame so that reloading it reproduces it exactly."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    out = prices.copy()
+    out.index.name = "Date"
+    out.to_csv(path, float_format="%.17g", lineterminator="\n")
+
+
+def load_snapshot(path: Path) -> pd.DataFrame:
+    """Read a snapshot written by save_snapshot."""
+    df = pd.read_csv(path, index_col="Date", parse_dates=["Date"])
+    return df.astype("float64")

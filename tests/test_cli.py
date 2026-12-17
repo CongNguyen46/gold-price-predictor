@@ -53,6 +53,8 @@ def env(tmp_path, monkeypatch):
         "--site-dir", str(tmp_path / "site"),
         "--readme", str(tmp_path / "README.md"),
         "--chart", str(tmp_path / "docs" / "chart.svg"),
+        "--reports-dir", str(tmp_path / "reports"),
+        "--snapshots-dir", str(tmp_path / "snaps"),
     ]  # fmt: skip
     return tmp_path, args
 
@@ -255,3 +257,65 @@ def test_daily_without_readme_still_succeeds(env):
     r = run(args, "daily")
     assert r.exit_code == 0, r.output
     assert not (tmp / "README.md").exists()
+
+
+BT_README = """# t
+
+<!-- goldpred:latest:start -->
+old latest
+<!-- goldpred:latest:end -->
+
+## Backtest
+
+<!-- goldpred:backtest:start -->
+Filled in by the backtest workflow.
+<!-- goldpred:backtest:end -->
+"""
+
+
+def test_backtest_snapshot_and_reproduce(env, monkeypatch):
+    import json
+
+    tmp, args = env
+    (tmp / "config.yaml").write_text(
+        CONFIG + 'backtest: {test_start: "2022-09-01", min_train_rows: 100}\n'
+    )
+    (tmp / "README.md").write_text(BT_README)
+    monkeypatch.setattr(cli, "current_git_sha", lambda: "sha-one")
+    r1 = run(args, "backtest")
+    assert r1.exit_code == 0, r1.output
+    snaps = list((tmp / "snaps").glob("*.csv"))
+    assert len(snaps) == 1
+    res_path = tmp / "reports" / "results.json"
+    first = json.loads(res_path.read_text())
+    assert first["champion"]["model"]
+    assert first["snapshot"] == snaps[0].as_posix()
+    readme = (tmp / "README.md").read_text()
+    assert "Filled in by the backtest workflow." not in readme
+    assert "old latest" in readme
+    assert "champion" in r1.output.lower()
+    preds1 = (tmp / "reports" / "predictions.csv").read_bytes()
+
+    def boom(*a, **k):
+        raise AssertionError("network used")
+
+    monkeypatch.setattr(cli, "DOWNLOADER", boom)
+    monkeypatch.setattr(cli, "current_git_sha", lambda: "sha-two")
+    a2 = [*args, "--snapshot", str(snaps[0])]
+    r2 = run(a2, "backtest")
+    assert r2.exit_code == 0, r2.output
+    second = json.loads(res_path.read_text())
+    assert second["git_sha"] == "sha-two"
+    first["git_sha"] = second["git_sha"] = ""
+    assert first == second
+    assert (tmp / "reports" / "predictions.csv").read_bytes() == preds1
+    assert len(list((tmp / "snaps").glob("*.csv"))) == 1
+
+
+def test_backtest_too_little_history_exits_1(env):
+    tmp, args = env
+    (tmp / "config.yaml").write_text(
+        CONFIG + 'backtest: {test_start: "2030-01-01"}\n'
+    )
+    r = run(args, "backtest")
+    assert r.exit_code == 1

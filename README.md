@@ -20,6 +20,12 @@ Updated automatically each weekday. Interactive version: https://congnguyen46.gi
 No scored forecasts yet.
 <!-- goldpred:latest:end -->
 
+## Backtest
+
+<!-- goldpred:backtest:start -->
+Filled in by the backtest workflow.
+<!-- goldpred:backtest:end -->
+
 ## How it works
 
 - Fetch daily gold futures prices.
