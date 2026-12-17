@@ -9,10 +9,8 @@ on:
     - cron: "30 3 * * 2-6"
   workflow_dispatch:
 
-permissions:
-  contents: write
-  pages: write
-  id-token: write
+# No workflow-level permissions: each job asks for only what it needs.
+permissions: {}
 
 concurrency:
   group: daily
@@ -21,6 +19,8 @@ concurrency:
 jobs:
   forecast:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
@@ -32,11 +32,11 @@ jobs:
         id: daily
         run: uv run goldpred daily
 
-      # Runs even if the daily step failed: goldpred may have appended to the
-      # log before failing in scoring or site building, and that forecast must
-      # not be lost.
+      # Runs even if the daily step failed (but not if the run was cancelled):
+      # goldpred may have appended to the log before failing in scoring or site
+      # building, and that forecast must not be lost.
       - name: Commit forecast data
-        if: always()
+        if: ${{ !cancelled() }}
         run: |
           if [ -z "$(git status --porcelain data/forecasts)" ]; then
             echo "No changes in data/forecasts"
@@ -50,14 +50,23 @@ jobs:
           git pull --rebase
           git push
 
-      - name: Weekly record tag (Fridays)
+      # Keyed on the as_of_date of the latest log row, not the wall clock, so
+      # the Friday forecast is tagged even when it is written by the Saturday
+      # 03:30 UTC backup run.
+      - name: Weekly record tag (Friday forecasts)
         if: steps.daily.outcome == 'success'
         run: |
-          if [ "$(date -u +%u)" != "5" ]; then
-            echo "Not Friday (UTC); skipping tag"
+          log=data/forecasts/forecasts.csv
+          if [ ! -s "$log" ]; then
+            echo "No forecast log; skipping tag"
             exit 0
           fi
-          tag="record-$(date -u +%G-W%V)"
+          as_of=$(tail -n 1 "$log" | cut -d, -f2)
+          if [ "$(date -u -d "$as_of" +%u)" != "5" ]; then
+            echo "Latest as_of_date ${as_of} is not a Friday; skipping tag"
+            exit 0
+          fi
+          tag="record-$(date -u -d "$as_of" +%G-W%V)"
           if git ls-remote --tags origin "refs/tags/${tag}" | grep -q .; then
             echo "Tag ${tag} already exists"
             exit 0
@@ -75,6 +84,9 @@ jobs:
   deploy:
     needs: forecast
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

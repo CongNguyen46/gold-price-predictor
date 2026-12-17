@@ -1,4 +1,5 @@
 import os
+import re
 
 import pandas as pd
 import pytest
@@ -106,7 +107,7 @@ def test_daily_exits_nonzero_on_fetch_error_without_writing(env, monkeypatch):
         raise RuntimeError("network down")
 
     monkeypatch.setattr(cli, "DOWNLOADER", boom)
-    monkeypatch.setattr("goldpred.data.time.sleep", lambda s: None)
+    monkeypatch.setattr(cli, "SLEEP", lambda s: None)
     r = run(args, "daily")
     assert r.exit_code == 1
     assert not (tmp / "d").exists()
@@ -180,3 +181,46 @@ def test_daily_exits_nonzero_when_latest_bar_has_stale_exog(env, monkeypatch):
     assert f"latest gold bar {latest} could not be turned into features" in r.output
     assert not (tmp / "d").exists()
     assert not (tmp / "site").exists()
+
+
+def _frame_downloader(p: pd.DataFrame):
+    def dl(ticker: str, start: str) -> pd.DataFrame:
+        if ticker == "GC=F":
+            df = p[["open", "high", "low", "close", "volume"]].copy()
+            df.columns = ["Open", "High", "Low", "Close", "Volume"]
+            return df
+        return pd.DataFrame({"Close": p[EXOG[ticker]]})
+
+    return dl
+
+
+def test_day_two_appends_scores_and_shows_numeric_mae(env, monkeypatch):
+    tmp, args = env
+    full = make_prices(301)
+    monkeypatch.setattr(cli, "DOWNLOADER", _frame_downloader(full.iloc[:300]))
+    assert run(args, "train").exit_code == 0
+    assert run(args, "daily").exit_code == 0
+    log_path = tmp / "d" / "forecasts.csv"
+    assert len(read_log(log_path)) == 5
+
+    # Next business day's bar arrives.
+    monkeypatch.setattr(cli, "DOWNLOADER", _frame_downloader(full))
+    r = run(args, "daily")
+    assert r.exit_code == 0, r.output
+    log = read_log(log_path)
+    assert len(log) == 10
+    verify_chain(log)
+    day1, day2 = (d.date().isoformat() for d in full.index[-2:])
+    assert list(log["as_of_date"]) == [day1] * 5 + [day2] * 5
+
+    scores = pd.read_csv(tmp / "d" / "scores.csv")
+    assert len(scores) == 5
+    assert set(scores["as_of_date"]) == {day1}
+    assert set(scores["actual_date"]) == {day2}
+
+    html = (tmp / "site" / "index.html").read_text()
+    for model in ("naive", "drift", "v1_linear", "ridge", "lgbm"):
+        m = re.search(
+            rf"<tr><td>{model}</td><td>1</td><td>(\d+\.\d{{2}})</td>", html
+        )
+        assert m, f"no numeric MAE for {model}"

@@ -35,6 +35,14 @@ uv run goldpred daily
 
 The site is written to `site/index.html`.
 
+Warning: with the default paths, `train` overwrites the committed `models/` and `daily` appends to the committed forecast log (`data/forecasts/`), which is meant to be written only by the scheduled job. When experimenting, point every path somewhere disposable:
+
+```
+uv run goldpred train --models-dir /tmp/goldpred/models
+uv run goldpred daily --log /tmp/goldpred/forecasts.csv --scores /tmp/goldpred/scores.csv \
+  --models-dir /tmp/goldpred/models --site-dir /tmp/goldpred/site
+```
+
 ## Tamper evidence
 
 Each row in the forecast log contains the hash of the previous row, so editing or deleting an old row breaks the chain and is detectable. Branch protection on `main` (no force-push, no deletion) and weekly `record-YYYY-Www` tags add public, dated checkpoints of the log, and the commit history shows when each forecast was added.
