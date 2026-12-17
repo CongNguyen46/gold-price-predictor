@@ -2,12 +2,14 @@
 
 import math
 import os
+import re
 from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
 import plotly.graph_objects as go
 from jinja2 import Environment, PackageLoader
+from markupsafe import Markup, escape
 
 from goldpred.config import Config
 
@@ -23,6 +25,11 @@ def _fmt(value, spec: str = ".2f", scale: float = 1.0) -> str:
     if not math.isfinite(x):
         return "\u2014"
     return format(x * scale, spec)
+
+
+def _md_bold(text: str) -> Markup:
+    """Escape first, then turn the report's **bold** markers into <strong>."""
+    return Markup(re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", str(escape(text))))
 
 
 def _headline(log: pd.DataFrame, model: str) -> dict | None:
@@ -71,7 +78,10 @@ def build_site(
     cfg: Config,
     out_dir: Path,
     built_utc: datetime,
+    backtest: dict | None = None,
 ) -> Path:
+    from goldpred.report import backtest_view, headline_caveat  # report imports us
+
     headline = _headline(log, cfg.headline_model)
     repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
     env = Environment(
@@ -79,14 +89,22 @@ def build_site(
         autoescape=True,
     )
     env.filters["fmt"] = _fmt
+    view = None
+    if backtest is not None:
+        view = backtest_view(backtest)
+        for table in view["tables"]:
+            table["title_html"] = _md_bold(table["title"])
+            table["champion_html"] = _md_bold(table["champion_text"])
     html = env.get_template("dashboard.html.j2").render(
         headline=headline,
         headline_model=cfg.headline_model,
+        caveat=headline_caveat(backtest, cfg.headline_model),
         last_close=float(prices["close"].dropna().iloc[-1]),
         last_close_date=prices["close"].dropna().index[-1].strftime("%Y-%m-%d"),
         latest_as_of=headline["as_of"] if headline else "",
         chart_html=_chart(prices, headline),
         summary=summary.to_dict("records"),
+        backtest=view,
         built=built_utc.strftime("%Y-%m-%d %H:%M UTC"),
         repo_url=f"https://github.com/{repo}" if repo else "",
     )

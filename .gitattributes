@@ -1,1 +1,2 @@
 data/**/*.csv text eol=lf
+reports/**/*.csv text eol=lf

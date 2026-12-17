@@ -1,5 +1,6 @@
 """Command-line entry point: fetch, train, forecast, score, build-site, daily."""
 
+import dataclasses
 import os
 import time
 from collections.abc import Callable
@@ -10,8 +11,16 @@ from typing import Annotated
 import pandas as pd
 import typer
 
+from goldpred.backtest import walk_forward
 from goldpred.config import Config, load_config
-from goldpred.data import FetchError, fetch_prices, validate_prices, yahoo_downloader
+from goldpred.data import (
+    FetchError,
+    fetch_prices,
+    load_snapshot,
+    save_snapshot,
+    validate_prices,
+    yahoo_downloader,
+)
 from goldpred.features import build_features
 from goldpred.forecast import make_forecast_rows
 from goldpred.forecast_log import (
@@ -21,7 +30,21 @@ from goldpred.forecast_log import (
     read_log,
     verify_chain,
 )
-from goldpred.readme import render_chart_svg, render_section, update_readme
+from goldpred.readme import (
+    BT_END,
+    BT_START,
+    render_chart_svg,
+    render_section,
+    update_readme,
+)
+from goldpred.report import (
+    build_results,
+    headline_caveat,
+    headline_model,
+    load_results,
+    render_backtest_section,
+    write_report,
+)
 from goldpred.score import score_forecasts, summarise_scores
 from goldpred.site import _headline, build_site
 from goldpred.train import current_git_sha, load_models, train_all
@@ -43,6 +66,16 @@ ReadmeOpt = Annotated[
     Path, typer.Option("--readme", help="README with a latest-forecast section.")
 ]
 ChartOpt = Annotated[Path, typer.Option("--chart", help="SVG chart for the README.")]
+ReportsOpt = Annotated[
+    Path, typer.Option("--reports-dir", help="Backtest report directory.")
+]
+SnapshotsOpt = Annotated[
+    Path, typer.Option("--snapshots-dir", help="Price snapshot directory.")
+]
+SnapshotOpt = Annotated[
+    Path | None,
+    typer.Option("--snapshot", help="Reuse this price snapshot instead of fetching."),
+]
 
 DEFAULT_CONFIG = Path("config.yaml")
 DEFAULT_LOG = Path("data/forecasts/forecasts.csv")
@@ -51,6 +84,8 @@ DEFAULT_MODELS = Path("models")
 DEFAULT_SITE = Path("site")
 DEFAULT_README = Path("README.md")
 DEFAULT_CHART = Path("docs/forecast-chart.svg")
+DEFAULT_REPORTS = Path("reports/backtest")
+DEFAULT_SNAPSHOTS = Path("data/snapshots")
 
 _EXPECTED_ERRORS = (FetchError, ChainError, ValueError, FileNotFoundError)
 
@@ -110,8 +145,25 @@ def _score(
     return log, scores, summarise_scores(scores)
 
 
-def _site(cfg, prices, log, scores, summary, site_dir: Path) -> None:
-    out = build_site(prices, log, scores, summary, cfg, site_dir, datetime.now(UTC))
+def _with_champion(cfg: Config, reports_dir: Path) -> tuple[Config, dict | None]:
+    """Config whose headline model is the backtest champion, plus the results.
+
+    A missing results file means "no champion yet"; a malformed one warns and
+    is ignored, so it can never fail a daily run.
+    """
+    path = reports_dir / "results.json"
+    try:
+        results = load_results(path)
+    except ValueError as exc:
+        typer.echo(f"warning: ignoring {path}: {exc}", err=True)
+        results = None
+    return dataclasses.replace(cfg, headline_model=headline_model(cfg, results)), results
+
+
+def _site(cfg, prices, log, scores, summary, site_dir: Path, backtest=None) -> None:
+    out = build_site(
+        prices, log, scores, summary, cfg, site_dir, datetime.now(UTC), backtest
+    )
     typer.echo(f"Site written to {out}")
 
 
@@ -123,7 +175,7 @@ def _pages_url() -> str:
     return f"https://{owner.lower()}.github.io/{name}/"
 
 
-def _readme(cfg, prices, log, summary, readme: Path, chart: Path) -> None:
+def _readme(cfg, prices, log, summary, readme: Path, chart: Path, results=None) -> None:
     """Refresh the README's latest-forecast section and its SVG chart."""
     if not readme.exists():
         typer.echo(f"No {readme}; skipping README update.")
@@ -132,7 +184,8 @@ def _readme(cfg, prices, log, summary, readme: Path, chart: Path) -> None:
     chart.parent.mkdir(parents=True, exist_ok=True)
     chart.write_text(render_chart_svg(prices, headline), encoding="utf-8")
     rel = Path(os.path.relpath(chart.resolve(), readme.resolve().parent)).as_posix()
-    section = render_section(headline, summary, _pages_url(), rel)
+    caveat = headline_caveat(results, cfg.headline_model)
+    section = render_section(headline, summary, _pages_url(), rel, caveat)
     changed = update_readme(readme, section)
     typer.echo(f"README {'updated' if changed else 'unchanged'}.")
 
@@ -146,6 +199,9 @@ def fetch(
     site_dir: SiteOpt = DEFAULT_SITE,
     readme: ReadmeOpt = DEFAULT_README,
     chart: ChartOpt = DEFAULT_CHART,
+    reports_dir: ReportsOpt = DEFAULT_REPORTS,
+    snapshots_dir: SnapshotsOpt = DEFAULT_SNAPSHOTS,
+    snapshot: SnapshotOpt = None,
 ) -> None:
     """Download prices and report the date range and flagged dates."""
     try:
@@ -163,6 +219,9 @@ def train(
     site_dir: SiteOpt = DEFAULT_SITE,
     readme: ReadmeOpt = DEFAULT_README,
     chart: ChartOpt = DEFAULT_CHART,
+    reports_dir: ReportsOpt = DEFAULT_REPORTS,
+    snapshots_dir: SnapshotsOpt = DEFAULT_SNAPSHOTS,
+    snapshot: SnapshotOpt = None,
 ) -> None:
     """Fetch prices, build features and train all models."""
     try:
@@ -183,6 +242,9 @@ def forecast(
     site_dir: SiteOpt = DEFAULT_SITE,
     readme: ReadmeOpt = DEFAULT_README,
     chart: ChartOpt = DEFAULT_CHART,
+    reports_dir: ReportsOpt = DEFAULT_REPORTS,
+    snapshots_dir: SnapshotsOpt = DEFAULT_SNAPSHOTS,
+    snapshot: SnapshotOpt = None,
 ) -> None:
     """Fetch prices and append the next forecast to the log."""
     try:
@@ -204,6 +266,9 @@ def score(
     site_dir: SiteOpt = DEFAULT_SITE,
     readme: ReadmeOpt = DEFAULT_README,
     chart: ChartOpt = DEFAULT_CHART,
+    reports_dir: ReportsOpt = DEFAULT_REPORTS,
+    snapshots_dir: SnapshotsOpt = DEFAULT_SNAPSHOTS,
+    snapshot: SnapshotOpt = None,
 ) -> None:
     """Fetch prices and write the scores CSV."""
     try:
@@ -226,6 +291,9 @@ def build_site_cmd(
     site_dir: SiteOpt = DEFAULT_SITE,
     readme: ReadmeOpt = DEFAULT_README,
     chart: ChartOpt = DEFAULT_CHART,
+    reports_dir: ReportsOpt = DEFAULT_REPORTS,
+    snapshots_dir: SnapshotsOpt = DEFAULT_SNAPSHOTS,
+    snapshot: SnapshotOpt = None,
 ) -> None:
     """Fetch prices and render the static site."""
     try:
@@ -234,7 +302,10 @@ def build_site_cmd(
         prices = _prices(cfg, existing)
         verify_chain(existing)
         scores = score_forecasts(existing, prices)
-        _site(cfg, prices, existing, scores, summarise_scores(scores), site_dir)
+        cfg, results = _with_champion(cfg, reports_dir)
+        _site(
+            cfg, prices, existing, scores, summarise_scores(scores), site_dir, results
+        )
     except _EXPECTED_ERRORS as exc:
         raise _fail(exc) from exc
 
@@ -248,6 +319,9 @@ def daily(
     site_dir: SiteOpt = DEFAULT_SITE,
     readme: ReadmeOpt = DEFAULT_README,
     chart: ChartOpt = DEFAULT_CHART,
+    reports_dir: ReportsOpt = DEFAULT_REPORTS,
+    snapshots_dir: SnapshotsOpt = DEFAULT_SNAPSHOTS,
+    snapshot: SnapshotOpt = None,
 ) -> None:
     """Fetch, forecast if there is a new trading day, score, rebuild the site and README."""
     try:
@@ -257,10 +331,56 @@ def daily(
         verify_chain(existing)
         _forecast_if_new(cfg, prices, existing, log, models_dir)
         current, scored, summary = _score(cfg, prices, log, scores)
-        _site(cfg, prices, current, scored, summary, site_dir)
-        _readme(cfg, prices, current, summary, readme, chart)
+        cfg, results = _with_champion(cfg, reports_dir)
+        _site(cfg, prices, current, scored, summary, site_dir, results)
+        _readme(cfg, prices, current, summary, readme, chart, results)
     except _EXPECTED_ERRORS as exc:
         raise _fail(exc) from exc
+
+
+@app.command()
+def backtest(
+    config: ConfigOpt = DEFAULT_CONFIG,
+    log: LogOpt = DEFAULT_LOG,
+    scores: ScoresOpt = DEFAULT_SCORES,
+    models_dir: ModelsOpt = DEFAULT_MODELS,
+    site_dir: SiteOpt = DEFAULT_SITE,
+    readme: ReadmeOpt = DEFAULT_README,
+    chart: ChartOpt = DEFAULT_CHART,
+    reports_dir: ReportsOpt = DEFAULT_REPORTS,
+    snapshots_dir: SnapshotsOpt = DEFAULT_SNAPSHOTS,
+    snapshot: SnapshotOpt = None,
+) -> None:
+    """Walk-forward backtest from a price snapshot; write reports and README section."""
+    try:
+        cfg = load_config(config)
+        if snapshot is not None:
+            prices = load_snapshot(snapshot)
+            snap_path = snapshot
+        else:
+            prices = _prices(cfg, None)
+            snap_path = snapshots_dir / f"{prices.index[-1].date().isoformat()}.csv"
+            save_snapshot(prices, snap_path)
+        data_end = prices.index[-1].date().isoformat()
+        preds = walk_forward(build_features(prices), cfg)
+        results = build_results(
+            preds, cfg, data_end, snap_path.as_posix(), current_git_sha()
+        )
+        write_report(results, preds, reports_dir)
+        update_readme(readme, render_backtest_section(results), BT_START, BT_END)
+    except _EXPECTED_ERRORS as exc:
+        raise _fail(exc) from exc
+    champ = results["champion"]
+    if champ:
+        typer.echo(
+            f"Champion: {champ['model']} (MAE {champ['mae_ratio_vs_naive']:.3f}x naive, "
+            f"beats naive: {'yes' if champ['beats_naive'] else 'no'}). "
+            f"Reports in {reports_dir}"
+        )
+    else:
+        typer.echo(
+            f"No champion: no eligible model could be compared. Reports in {reports_dir}"
+        )
 
 
 if __name__ == "__main__":

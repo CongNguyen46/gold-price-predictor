@@ -1,3 +1,4 @@
+import json
 import os
 import re
 
@@ -53,7 +54,9 @@ def env(tmp_path, monkeypatch):
         "--site-dir", str(tmp_path / "site"),
         "--readme", str(tmp_path / "README.md"),
         "--chart", str(tmp_path / "docs" / "chart.svg"),
-    ]  # fmt: skip
+        "--reports-dir", str(tmp_path / "reports"),
+        "--snapshots-dir", str(tmp_path / "snaps"),
+    ]
     return tmp_path, args
 
 
@@ -255,3 +258,166 @@ def test_daily_without_readme_still_succeeds(env):
     r = run(args, "daily")
     assert r.exit_code == 0, r.output
     assert not (tmp / "README.md").exists()
+
+
+BT_README = """# t
+
+<!-- goldpred:latest:start -->
+old latest
+<!-- goldpred:latest:end -->
+
+## Backtest
+
+<!-- goldpred:backtest:start -->
+Filled in by the backtest workflow.
+<!-- goldpred:backtest:end -->
+"""
+
+
+def test_backtest_snapshot_and_reproduce(env, monkeypatch):
+    import json
+
+    tmp, args = env
+    (tmp / "config.yaml").write_text(
+        CONFIG + 'backtest: {test_start: "2022-09-01", min_train_rows: 100}\n'
+    )
+    (tmp / "README.md").write_text(BT_README)
+    monkeypatch.setattr(cli, "current_git_sha", lambda: "sha-one")
+    r1 = run(args, "backtest")
+    assert r1.exit_code == 0, r1.output
+    snaps = list((tmp / "snaps").glob("*.csv"))
+    assert len(snaps) == 1
+    res_path = tmp / "reports" / "results.json"
+    first = json.loads(res_path.read_text())
+    assert first["champion"]["model"]
+    assert first["snapshot"] == snaps[0].as_posix()
+    readme = (tmp / "README.md").read_text()
+    assert "Filled in by the backtest workflow." not in readme
+    assert "old latest" in readme
+    assert "champion" in r1.output.lower()
+    preds1 = (tmp / "reports" / "predictions.csv").read_bytes()
+
+    def boom(*a, **k):
+        raise AssertionError("network used")
+
+    monkeypatch.setattr(cli, "DOWNLOADER", boom)
+    monkeypatch.setattr(cli, "current_git_sha", lambda: "sha-two")
+    a2 = [*args, "--snapshot", str(snaps[0])]
+    r2 = run(a2, "backtest")
+    assert r2.exit_code == 0, r2.output
+    second = json.loads(res_path.read_text())
+    assert second["git_sha"] == "sha-two"
+    first["git_sha"] = second["git_sha"] = ""
+    assert first == second
+    assert (tmp / "reports" / "predictions.csv").read_bytes() == preds1
+    assert len(list((tmp / "snaps").glob("*.csv"))) == 1
+
+
+def test_backtest_too_little_history_exits_1(env):
+    tmp, args = env
+    (tmp / "config.yaml").write_text(
+        CONFIG + 'backtest: {test_start: "2030-01-01"}\n'
+    )
+    r = run(args, "backtest")
+    assert r.exit_code == 1
+
+
+def _results(champion_model, beats=False, recent=True):
+    champ = (
+        None
+        if champion_model is None
+        else {
+            "model": champion_model, "mae_ratio_vs_naive": 0.98 if beats else 1.02,
+            "dm_stat": 0.5, "dm_pvalue": 0.6, "beats_naive": beats,
+            "significant": False,
+        }
+    )
+    rows = [{
+        "model": "naive", "n": 10, "mae": 1.0, "rmse": 1.0, "mape": 0.1,
+        "hit_rate": None, "mae_ratio_vs_naive": 1.0, "dm_stat": None,
+        "dm_pvalue": None}]
+    periods = {"full": {"start": "2020-01-02", "end": "2026-01-01", "rows": rows}}
+    if recent:
+        periods["recent"] = {"start": "2024-01-02", "end": "2026-01-01", "rows": rows}
+    return json.dumps(
+        {
+            "data_end": "2026-01-01", "test_start": "2020-01-01", "refit_every": 21,
+            "recent_years": 2, "champion": champ, "periods": periods,
+        }
+    )
+
+
+def _daily_with_results(env, text):
+    from goldpred.readme import MARK_END, MARK_START
+
+    tmp, args = env
+    (tmp / "reports").mkdir()
+    (tmp / "reports" / "results.json").write_text(text)
+    (tmp / "README.md").write_text(f"{MARK_START}\nx\n{MARK_END}\n")
+    assert run(args, "train").exit_code == 0
+    r = run(args, "daily")
+    return tmp, r
+
+
+CAVEAT = "this model doesn't beat the naive"
+
+
+def _site_text(tmp):
+    import html
+
+    return html.unescape((tmp / "site" / "index.html").read_text())
+
+
+def test_daily_headline_follows_champion(env):
+    tmp, r = _daily_with_results(env, _results("lgbm"))
+    assert r.exit_code == 0, r.output
+    assert "Model: lgbm" in (tmp / "site" / "index.html").read_text()
+    assert "lgbm" in (tmp / "README.md").read_text()
+    assert "<h2>Backtest</h2>" in (tmp / "site" / "index.html").read_text()
+    assert CAVEAT in (tmp / "README.md").read_text()
+    assert CAVEAT in _site_text(tmp)
+
+
+def test_daily_no_caveat_when_champion_beats_naive(env):
+    tmp, r = _daily_with_results(env, _results("lgbm", beats=True))
+    assert r.exit_code == 0, r.output
+    assert "Model: lgbm" in (tmp / "site" / "index.html").read_text()
+    assert CAVEAT not in (tmp / "README.md").read_text()
+    assert CAVEAT not in _site_text(tmp)
+
+
+def test_daily_champion_not_in_models_falls_back(env):
+    tmp, r = _daily_with_results(env, _results("zzz"))
+    assert r.exit_code == 0, r.output
+    assert "Model: ridge" in (tmp / "site" / "index.html").read_text()
+    assert "zzz" not in (tmp / "README.md").read_text()
+    assert CAVEAT not in (tmp / "README.md").read_text()
+    assert CAVEAT not in _site_text(tmp)
+
+
+def test_daily_malformed_results_warns_and_continues(env):
+    tmp, r = _daily_with_results(env, "{")
+    assert r.exit_code == 0, r.output
+    assert "warning: ignoring" in r.output
+    assert len(read_log(tmp / "d" / "forecasts.csv")) == 5
+    assert "<h2>Backtest</h2>" not in (tmp / "site" / "index.html").read_text()
+    assert CAVEAT not in (tmp / "README.md").read_text()  # no usable results
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"champion": null}',
+        '{"champion": {"model": "lgbm"}}',
+        '{"champion": null, "periods": {}}',
+        _results("lgbm", recent=False),
+        _results("lgbm").replace('"n": 10,', '"n": 1' + "0" * 400 + ","),
+    ],
+)
+def test_daily_garbled_results_warns_and_falls_back(env, text):
+    tmp, r = _daily_with_results(env, text)
+    assert r.exit_code == 0, r.output
+    assert "warning: ignoring" in r.output
+    assert len(read_log(tmp / "d" / "forecasts.csv")) == 5
+    assert "Model: ridge" in (tmp / "site" / "index.html").read_text()
+    assert "<h2>Backtest</h2>" not in (tmp / "site" / "index.html").read_text()

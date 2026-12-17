@@ -6,6 +6,8 @@ import pandas as pd
 import pytest
 
 from goldpred.readme import (
+    BT_END,
+    BT_START,
     MARK_END,
     MARK_START,
     render_chart_svg,
@@ -43,6 +45,21 @@ def test_section_shows_headline_chart_and_site_link():
     assert "No scored forecasts yet." in md
 
 
+CAVEAT = 'Backtest: this model doesn\'t beat the naive "tomorrow = today" forecast; see the backtest section.'
+
+
+def test_section_shows_caveat_under_headline():
+    md = render_section(HEADLINE, EMPTY, SITE, CHART, caveat=CAVEAT)
+    lines = md.splitlines()
+    i = lines.index(CAVEAT)
+    assert lines[i - 2].startswith("Model: ridge")
+    assert md.index(CAVEAT) < md.index("![")
+
+
+def test_section_without_caveat_by_default():
+    assert "Backtest:" not in render_section(HEADLINE, EMPTY, SITE, CHART)
+
+
 def test_section_without_forecast():
     md = render_section(None, EMPTY, SITE, CHART)
     assert "No forecast yet." in md
@@ -59,8 +76,8 @@ def test_section_table_formats_metrics_and_missing_values():
         columns=SUMMARY_COLUMNS,
     )  # fmt: skip
     md = render_section(HEADLINE, summary, SITE, CHART)
-    assert "| ridge | 3 | 12.35 | 15.00 | 0.33% | 0.90 | 67% |" in md
-    assert "| naive | 3 | 13.00 | 16.00 | 0.35% | 1.00 | \u2014 |" in md
+    assert "| ridge | 3 | 12.35 | 15.00 | 0.33% | 0.900 | 67% |" in md
+    assert "| naive | 3 | 13.00 | 16.00 | 0.35% | 1.000 | \u2014 |" in md
     assert "No scored forecasts yet." not in md
 
 
@@ -105,3 +122,18 @@ def test_chart_without_forecast_has_no_marker(prices):
     root = ET.fromstring(render_chart_svg(prices, None))
     ns = "{http://www.w3.org/2000/svg}"
     assert root.find(f".//{ns}polygon[@data-role='forecast']") is None
+
+
+def test_update_readme_marker_pairs_are_independent(tmp_path):
+    path = tmp_path / "R.md"
+    path.write_text(
+        f"{MARK_START}\nL\n{MARK_END}\n\n{BT_START}\nB\n{BT_END}\n", encoding="utf-8"
+    )
+    assert update_readme(path, "NEW-BT", BT_START, BT_END)
+    text = path.read_text(encoding="utf-8")
+    assert f"{BT_START}\nNEW-BT\n{BT_END}" in text
+    assert f"{MARK_START}\nL\n{MARK_END}" in text
+    assert update_readme(path, "NEW-L")
+    text = path.read_text(encoding="utf-8")
+    assert f"{MARK_START}\nNEW-L\n{MARK_END}" in text
+    assert f"{BT_START}\nNEW-BT\n{BT_END}" in text

@@ -4,9 +4,16 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 import pytest
+from conftest import make_prices
 
 from goldpred.config import Config
-from goldpred.data import FetchError, fetch_prices, validate_prices
+from goldpred.data import (
+    FetchError,
+    fetch_prices,
+    load_snapshot,
+    save_snapshot,
+    validate_prices,
+)
 
 CFG = Config(
     gold_ticker="GC=F",
@@ -25,8 +32,13 @@ def frame(dates, base=100.0):
     n = len(idx)
     close = base + np.arange(n, dtype=float)
     return pd.DataFrame(
-        {"Open": close, "High": close + 1, "Low": close - 1, "Close": close,
-         "Volume": np.full(n, 1000.0)},
+        {
+            "Open": close,
+            "High": close + 1,
+            "Low": close - 1,
+            "Close": close,
+            "Volume": np.full(n, 1000.0),
+        },
         index=idx,
     )
 
@@ -63,7 +75,16 @@ def test_aligns_exog_to_gold_days_with_ffill_limit_3():
     assert len(out) == 10
     assert out.loc[gold[2], "vix"] == out.loc[gold[1], "vix"]
     assert list(out.columns) == [
-        "open", "high", "low", "close", "volume", "dxy", "tnx", "spx", "vix"]
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "dxy",
+        "tnx",
+        "spx",
+        "vix",
+    ]
     # ... and a 4-day gap leaves NaN on the 4th day, which is dropped
     ok = [d for d in gold if d not in gold[3:7]]
     out = run(make(gold, {vix: ok}))
@@ -145,8 +166,13 @@ def test_naive_now_treated_as_utc():
 def prices(closes, start="2026-12-01"):
     idx = pd.date_range(start, periods=len(closes))
     return pd.DataFrame(
-        {"open": closes, "high": closes, "low": closes, "close": closes,
-         "volume": [1000.0] * len(closes)},
+        {
+            "open": closes,
+            "high": closes,
+            "low": closes,
+            "close": closes,
+            "volume": [1000.0] * len(closes),
+        },
         index=idx,
     )
 
@@ -286,3 +312,10 @@ def test_single_failure_sleeps_15_seconds_then_succeeds():
     sleeps = []
     fetch_prices(CFG, downloader=flaky, now=NOW, sleep=sleeps.append)
     assert sleeps == [15]
+
+
+def test_snapshot_round_trips_exactly(tmp_path):
+    prices = make_prices(300)
+    path = tmp_path / "s" / "snap.csv"
+    save_snapshot(prices, path)
+    pd.testing.assert_frame_equal(load_snapshot(path), prices, check_freq=False)

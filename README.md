@@ -20,6 +20,12 @@ Updated automatically each weekday. Interactive version: https://congnguyen46.gi
 No scored forecasts yet.
 <!-- goldpred:latest:end -->
 
+## Backtest
+
+<!-- goldpred:backtest:start -->
+Filled in by the backtest workflow.
+<!-- goldpred:backtest:end -->
+
 ## How it works
 
 - Fetch daily gold futures prices.
@@ -27,6 +33,8 @@ No scored forecasts yet.
 - Run 5 models (naive, drift, linear, ridge, LightGBM) to forecast the next day.
 - Append each forecast to a hash-chained log (`data/forecasts/forecasts.csv`).
 - Score past forecasts against what actually happened (`data/forecasts/scores.csv`).
+- Backtest every model with a walk-forward test from 2020 on: refit on an expanding window every 21 trading days, then predict the days until the next refit. Each model is compared with naive using a Diebold-Mariano test. Naive and drift are baselines, not eligible to be champion. The champion is the eligible model (linear, ridge or LightGBM) with the lowest MAE ratio against naive over the last 2 years; if none beats naive, the report says so plainly, and also says whether a baseline does (`reports/backtest/`).
+- Retrain the live models every Saturday (`retrain` workflow) and use the champion as the headline model.
 - Render a static site from the log and scores, published with GitHub Pages, and refresh the "Latest forecast" section of this README with a static chart (`docs/forecast-chart.svg`).
 
 Dates and data handling:
@@ -45,6 +53,12 @@ uv run goldpred daily
 
 The site is written to `site/index.html`.
 
+To run the backtest without touching the committed files:
+
+```
+uv run goldpred backtest --reports-dir /tmp/goldpred/reports --snapshots-dir /tmp/goldpred/snapshots --readme /tmp/goldpred/README.md
+```
+
 Warning: with the default paths, `train` overwrites the committed `models/` and `daily` appends to the committed forecast log (`data/forecasts/`), which is meant to be written only by the scheduled job. When experimenting, point every path somewhere disposable:
 
 ```
@@ -52,6 +66,18 @@ uv run goldpred train --models-dir /tmp/goldpred/models
 uv run goldpred daily --log /tmp/goldpred/forecasts.csv --scores /tmp/goldpred/scores.csv \
   --models-dir /tmp/goldpred/models --site-dir /tmp/goldpred/site
 ```
+
+## Running the backtest
+
+Go to Actions > backtest > Run workflow. It commits the results (`reports/backtest/`), the data snapshot it used (`data/snapshots/`) and the README backtest section. The dashboard picks up the champion on the next daily run.
+
+To reproduce the committed results from the committed snapshot, without touching any committed file:
+
+```
+uv run goldpred backtest --snapshot data/snapshots/<date>.csv --reports-dir /tmp/goldpred/reports --snapshots-dir /tmp/goldpred/snapshots --readme /tmp/goldpred/README.md
+```
+
+The numbers should match `reports/backtest/results.json`, apart from `git_sha`; LightGBM may differ in the last decimals across machines.
 
 ## Tamper evidence
 
