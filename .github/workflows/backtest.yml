@@ -1,0 +1,51 @@
+name: backtest
+
+on:
+  workflow_dispatch:
+
+# No workflow-level permissions: each job asks for only what it needs.
+permissions: {}
+
+# Shared with daily and retrain so only one job writes to the repo at a time.
+concurrency:
+  group: writes
+  cancel-in-progress: false
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+      - run: uv sync --frozen
+
+      - name: Run backtest
+        run: uv run goldpred backtest
+
+      - name: Commit results
+        run: |
+          snap=$(jq -r .snapshot reports/backtest/results.json)
+          data_end=$(jq -r .data_end reports/backtest/results.json)
+          # Keep only the snapshot this run used.
+          for f in data/snapshots/*; do
+            case "$f" in
+              "$snap" | data/snapshots/.gitkeep) ;;
+              *) git rm -q --ignore-unmatch -- "$f" ;;
+            esac
+          done
+          paths="data/snapshots reports/backtest README.md"
+          if [ -z "$(git status --porcelain $paths)" ]; then
+            echo "No changes in $paths"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898699+github-actions[bot]@users.noreply.github.com"
+          git add $paths
+          git commit -m "backtest: data through ${data_end}"
+          git pull --rebase
+          git push
