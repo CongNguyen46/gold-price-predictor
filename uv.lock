@@ -339,6 +339,7 @@ dependencies = [
     { name = "plotly" },
     { name = "pyyaml" },
     { name = "scikit-learn" },
+    { name = "scipy" },
     { name = "typer" },
     { name = "yfinance" },
 ]
@@ -359,6 +360,7 @@ requires-dist = [
     { name = "plotly", specifier = ">=7.2.0" },
     { name = "pyyaml", specifier = ">=6.0.5" },
     { name = "scikit-learn", specifier = ">=1.10.0" },
+    { name = "scipy", specifier = ">=1.18.1" },
     { name = "typer", specifier = ">=0.29.4" },
     { name = "yfinance", specifier = ">=1.8.0" },
 ]
