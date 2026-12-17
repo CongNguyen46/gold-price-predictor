@@ -45,7 +45,7 @@ footer{margin-top:2rem;font-size:.85rem;color:#666}
 <thead><tr><th>Model</th><th>N</th><th>MAE</th><th>RMSE</th><th>MAPE %</th><th>MAE vs naive</th><th>Hit rate</th></tr></thead>
 <tbody>
 {% for r in summary %}
-<tr><td>{{ r.model }}</td><td>{{ r.n }}</td><td>{{ "%.2f"|format(r.mae) }}</td><td>{{ "%.2f"|format(r.rmse) }}</td><td>{{ "%.2f"|format(r.mape) }}</td><td>{{ "%.2f"|format(r.mae_ratio_vs_naive) }}</td><td>{{ "%.0f"|format(r.hit_rate * 100) }}%</td></tr>
+<tr><td>{{ r.model }}</td><td>{{ r.n|fmt(".0f") }}</td><td>{{ r.mae|fmt }}</td><td>{{ r.rmse|fmt }}</td><td>{{ r.mape|fmt }}</td><td>{{ r.mae_ratio_vs_naive|fmt }}</td><td>{% if r.hit_rate|fmt != "—" %}{{ r.hit_rate|fmt(".0f", 100) }}%{% else %}—{% endif %}</td></tr>
 {% endfor %}
 </tbody>
 </table>

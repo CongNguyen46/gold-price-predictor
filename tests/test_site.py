@@ -75,7 +75,8 @@ def _html(path):
 
 def test_template_is_packaged():
     env = Environment(loader=PackageLoader("goldpred", "templates"))
-    assert env.get_template("dashboard.html.j2") is not None
+    source, _, _ = env.loader.get_source(env, "dashboard.html.j2")
+    assert "data-latest-as-of" in source
 
 
 def test_site_contains_headline_for_ridge_and_disclaimer(
@@ -137,3 +138,34 @@ def test_site_renders_with_empty_log(
     assert 'data-latest-as-of=""' in html
     assert "github.com" not in html
     assert "Not financial advice." in html
+
+
+def test_leaderboard_has_no_nan_text(tmp_path, prices, log, cfg, empty_scores):
+    summary = pd.DataFrame(
+        [
+            ["naive", 5, 10.0, 12.0, 0.5, 1.0, float("nan")],
+            ["ridge", 5, 10.0, 12.0, 0.5, float("nan"), 0.6],
+        ],
+        columns=SUMMARY_COLUMNS,
+    )
+    html = _html(build_site(prices, log, empty_scores, summary, cfg, tmp_path, BUILT))
+    table = html[html.index("<table") : html.index("</table>")]
+    assert "nan" not in table.lower()
+    assert "\u2014" in table
+    assert "60%" in table
+    assert "10.00" in table
+
+
+def test_values_are_html_escaped(tmp_path, prices, cfg, empty_scores):
+    log = pd.DataFrame(
+        [_row("<b>x</b>", "2026-12-16", "2026-12-17", 2121.0, 2100.0)],
+        columns=LOG_COLUMNS,
+        dtype=str,
+    )
+    cfg = Config(**{**cfg.__dict__, "headline_model": "<b>x</b>"})
+    summary = pd.DataFrame(
+        [["<b>x</b>", 5, 10.0, 12.0, 0.5, 0.9, 0.6]], columns=SUMMARY_COLUMNS
+    )
+    html = _html(build_site(prices, log, empty_scores, summary, cfg, tmp_path, BUILT))
+    assert "&lt;b&gt;x&lt;/b&gt;" in html
+    assert "<b>x</b>" not in html

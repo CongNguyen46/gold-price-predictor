@@ -1,16 +1,28 @@
 """Render the static dashboard page."""
 
+import math
 import os
 from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
 import plotly.graph_objects as go
-from jinja2 import Environment, PackageLoader, select_autoescape
+from jinja2 import Environment, PackageLoader
 
 from goldpred.config import Config
 
 CHART_MONTHS = 6
+
+
+def _fmt(value, spec: str = ".2f", scale: float = 1.0) -> str:
+    """Format a metric, or an em-dash when it is missing or non-finite."""
+    try:
+        x = float(value)
+    except (TypeError, ValueError):
+        return "\u2014"
+    if not math.isfinite(x):
+        return "\u2014"
+    return format(x * scale, spec)
 
 
 def _headline(log: pd.DataFrame, model: str) -> dict | None:
@@ -64,8 +76,9 @@ def build_site(
     repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
     env = Environment(
         loader=PackageLoader("goldpred", "templates"),
-        autoescape=select_autoescape(["html"]),
+        autoescape=True,
     )
+    env.filters["fmt"] = _fmt
     html = env.get_template("dashboard.html.j2").render(
         headline=headline,
         headline_model=cfg.headline_model,
