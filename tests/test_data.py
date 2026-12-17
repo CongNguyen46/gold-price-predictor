@@ -1,0 +1,166 @@
+from datetime import UTC, date, datetime
+from zoneinfo import ZoneInfo
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from goldpred.config import Config
+from goldpred.data import FetchError, fetch_prices, validate_prices
+
+CFG = Config(
+    gold_ticker="GC=F",
+    exog={"dxy": "DX-Y.NYB", "tnx": "^TNX", "spx": "^GSPC", "vix": "^VIX"},
+    start="2020-01-01",
+    horizon=1,
+    seed=42,
+    headline_model="lightgbm",
+    models=["naive"],
+)
+NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
+
+
+def frame(dates, base=100.0):
+    idx = pd.DatetimeIndex(dates)
+    n = len(idx)
+    close = base + np.arange(n, dtype=float)
+    return pd.DataFrame(
+        {"Open": close, "High": close + 1, "Low": close - 1, "Close": close,
+         "Volume": np.full(n, 1000.0)},
+        index=idx,
+    )
+
+
+class Fake:
+    def __init__(self, frames):
+        self.frames = frames
+        self.calls = []
+
+    def __call__(self, ticker, start):
+        self.calls.append(ticker)
+        return self.frames[ticker]
+
+
+def make(gold_dates, exog_dates=None):
+    exog_dates = exog_dates or {}
+    frames = {"GC=F": frame(gold_dates)}
+    for t in CFG.exog.values():
+        frames[t] = frame(exog_dates.get(t, gold_dates), base=50.0)
+    return Fake(frames)
+
+
+def run(fake, now=NOW, sleeps=None):
+    rec = [] if sleeps is None else sleeps
+    return fetch_prices(CFG, downloader=fake, now=now, sleep=rec.append)
+
+
+def test_aligns_exog_to_gold_days_with_ffill_limit_3():
+    gold = pd.date_range("2026-12-01", periods=10)  # Dec 1..10
+    vix = "^VIX"
+    # VIX missing Dec 3-4 (2-day gap, filled) ...
+    ok = [d for d in gold if d not in (gold[2], gold[3])]
+    out = run(make(gold, {vix: ok}))
+    assert len(out) == 10
+    assert out.loc[gold[2], "vix"] == out.loc[gold[1], "vix"]
+    assert list(out.columns) == [
+        "open", "high", "low", "close", "volume", "dxy", "tnx", "spx", "vix"]
+    # ... and a 4-day gap leaves NaN on the 4th day, which is dropped
+    ok = [d for d in gold if d not in gold[3:7]]
+    out = run(make(gold, {vix: ok}))
+    assert gold[5] in out.index and gold[6] not in out.index
+    assert out.loc[gold[5], "vix"] == out.loc[gold[2], "vix"]
+    assert len(out) == 9
+
+
+def test_ffill_carries_exog_value_from_date_not_in_gold_index():
+    gold = pd.DatetimeIndex(["2026-12-01", "2026-12-03"])
+    exog = pd.DatetimeIndex(["2026-12-01", "2026-12-02"])
+    out = run(make(gold, {"^VIX": exog}))
+    assert out.loc["2026-12-03", "vix"] == 51.0  # Dec 2 value, not in gold
+
+
+def test_keeps_latest_gold_row_when_exog_lags_one_day():
+    gold = pd.date_range("2026-12-14", periods=5)
+    out = run(make(gold, {"^TNX": gold[:-1]}))
+    assert out.index[-1] == gold[-1]
+    assert not out.loc[gold[-1]].isna().any()
+
+
+def test_retries_then_raises_fetch_error_when_ticker_always_empty():
+    gold = pd.date_range("2026-12-01", periods=5)
+    fake = make(gold)
+    fake.frames["^VIX"] = frame([]).iloc[0:0]
+    sleeps = []
+    with pytest.raises(FetchError):
+        run(fake, sleeps=sleeps)
+    assert fake.calls.count("^VIX") == 3
+    assert sleeps == [1, 2, 4]
+
+
+def test_downloader_exception_counts_as_failed_attempt_then_succeeds():
+    gold = pd.date_range("2026-12-01", periods=5)
+    fake = make(gold)
+    good = fake.frames["GC=F"]
+    state = {"n": 0}
+
+    def flaky(ticker, start):
+        if ticker == "GC=F":
+            state["n"] += 1
+            if state["n"] < 3:
+                raise OSError("boom")
+            return good
+        return fake(ticker, start)
+
+    sleeps = []
+    out = fetch_prices(CFG, downloader=flaky, now=NOW, sleep=sleeps.append)
+    assert len(out) == 5 and sleeps == [1, 2]
+
+
+def test_partial_bar_dropped_before_1700_new_york():
+    gold = pd.date_range("2026-12-15", periods=3)  # Dec 15,16,17
+    now = datetime(2026, 12, 17, 16, 0, tzinfo=ZoneInfo("America/New_York"))
+    out = run(make(gold), now=now)
+    assert out.index[-1] == pd.Timestamp("2026-12-16")
+
+
+@pytest.mark.parametrize(
+    "now,day",
+    [
+        (datetime(2026, 12, 17, 22, 30, tzinfo=UTC), "2026-12-17"),
+        (datetime(2026, 7, 15, 22, 30, tzinfo=UTC), "2026-07-15"),
+    ],
+)
+def test_partial_bar_kept_after_cron_in_winter_and_summer(now, day):
+    gold = pd.date_range(end=day, periods=3)
+    out = run(make(gold), now=now)
+    assert out.index[-1] == pd.Timestamp(day)
+
+
+def test_naive_now_treated_as_utc():
+    gold = pd.date_range("2026-12-15", periods=3)
+    out = run(make(gold), now=datetime(2026, 12, 17, 22, 30))
+    assert out.index[-1] == pd.Timestamp("2026-12-17")
+
+
+def prices(closes, start="2026-12-01"):
+    idx = pd.date_range(start, periods=len(closes))
+    return pd.DataFrame({"close": closes, "open": closes}, index=idx)
+
+
+def test_validate_flags_moves_over_15_percent():
+    p = prices([100.0, 101.0, 120.0, 121.0])
+    assert validate_prices(p, None) == [date(2026, 12, 3)]
+
+
+def test_validate_raises_when_latest_date_moves_backwards():
+    p = prices([100.0, 101.0])
+    with pytest.raises(FetchError):
+        validate_prices(p, date(2026, 12, 25))
+    assert validate_prices(p, date(2026, 12, 2)) == []
+
+
+def test_validate_raises_on_empty_and_non_positive():
+    with pytest.raises(FetchError):
+        validate_prices(prices([]), None)
+    with pytest.raises(FetchError):
+        validate_prices(prices([100.0, 0.0, 100.0]), None)

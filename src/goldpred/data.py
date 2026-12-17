@@ -1,0 +1,101 @@
+"""Price download, alignment onto the gold calendar, and validation."""
+
+import time
+from collections.abc import Callable
+from datetime import UTC, date, datetime
+from datetime import time as dtime
+from zoneinfo import ZoneInfo
+
+import pandas as pd
+import yfinance as yf
+
+from goldpred.config import Config
+
+OHLCV = ["Open", "High", "Low", "Close", "Volume"]
+ATTEMPTS = 3
+FFILL_LIMIT = 3
+JUMP_THRESHOLD = 0.15
+NY = ZoneInfo("America/New_York")
+SETTLE_CUTOFF = dtime(17, 0)
+
+Downloader = Callable[[str, str], pd.DataFrame]
+
+
+class FetchError(RuntimeError):
+    pass
+
+
+def yahoo_downloader(ticker: str, start: str) -> pd.DataFrame:
+    df = yf.Ticker(ticker).history(
+        start=start, interval="1d", auto_adjust=False, raise_errors=True
+    )
+    df = df[OHLCV].copy()
+    df.index = pd.DatetimeIndex(df.index).tz_localize(None).normalize()
+    return df
+
+
+def _download_with_retry(
+    ticker: str, start: str, downloader: Downloader, sleep: Callable[[float], None]
+) -> pd.DataFrame:
+    last: Exception | None = None
+    for attempt in range(ATTEMPTS):
+        try:
+            df = downloader(ticker, start)
+            if df is not None and len(df) > 0:
+                return df
+            last = FetchError("empty frame")
+        except Exception as exc:  # noqa: BLE001 - any failure is a failed attempt
+            last = exc
+        sleep(2**attempt)
+    raise FetchError(f"{ticker}: no data after {ATTEMPTS} attempts ({last})")
+
+
+def _clean(df: pd.DataFrame) -> pd.DataFrame:
+    df = df.copy()
+    df.index = pd.DatetimeIndex(df.index).tz_localize(None).normalize()
+    df.index.name = "Date"
+    return df[~df.index.duplicated(keep="last")].sort_index()
+
+
+def fetch_prices(
+    cfg: Config,
+    downloader: Downloader = yahoo_downloader,
+    now: datetime | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+) -> pd.DataFrame:
+    now = now or datetime.now(UTC)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=UTC)
+    now_ny = now.astimezone(NY)
+
+    gold = _clean(_download_with_retry(cfg.gold_ticker, cfg.start, downloader, sleep))
+    gold = gold[OHLCV]
+    gold.columns = [c.lower() for c in OHLCV]
+
+    # Drop today's bar until the market has settled (17:00 New York).
+    today = pd.Timestamp(now_ny.date())
+    if now_ny.time() < SETTLE_CUTOFF and today in gold.index:
+        gold = gold.drop(index=today)
+
+    out = gold
+    for name, ticker in cfg.exog.items():
+        ex = _clean(_download_with_retry(ticker, cfg.start, downloader, sleep))
+        # Forward-fill from the exog's own prior dates onto gold's calendar.
+        out[name] = ex["Close"].reindex(gold.index, method="ffill", limit=FFILL_LIMIT)
+
+    return out.dropna()
+
+
+def validate_prices(prices: pd.DataFrame, last_logged_as_of: date | None) -> list[date]:
+    if prices.empty:
+        raise FetchError("price frame is empty")
+    cols = [c for c in prices.columns if c != "volume"]
+    if (prices[cols] <= 0).any().any():
+        raise FetchError("non-positive price found")
+    latest = prices.index.max().date()
+    if last_logged_as_of is not None and latest < last_logged_as_of:
+        raise FetchError(
+            f"latest price date {latest} is earlier than last logged {last_logged_as_of}"
+        )
+    jumps = prices["close"].pct_change().abs() > JUMP_THRESHOLD
+    return [d.date() for d in prices.index[jumps]]
