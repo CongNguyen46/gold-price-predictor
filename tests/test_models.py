@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 import pytest
-from test_features import make_prices
+from conftest import make_prices
 
 from goldpred.features import build_features
 from goldpred.models import REGISTRY
@@ -49,26 +49,31 @@ def test_drift_predicts_mean_target(train, feats):
     np.testing.assert_allclose(pred, train["target"].mean())
 
 
-def test_v1_linear_returns_implied_log_return():
+def _linear_path_feats() -> pd.DataFrame:
     n = 120
-    idx = pd.bdate_range("2022-01-03", periods=n)
     prices = make_prices(n).copy()
     prices["close"] = 1800.0 + 2.0 * np.arange(n)
     prices["high"] = prices["close"] * 1.005
     prices["low"] = prices["close"] * 0.995
-    prices.index = idx
-    feats = build_features(prices)
+    return build_features(prices)
+
+
+def _implied(feats: pd.DataFrame) -> np.ndarray:
+    return np.log((feats["close"] + 2.0) / feats["close"]).to_numpy()
+
+
+def test_v1_linear_returns_implied_log_return():
+    feats = _linear_path_feats()
     train = feats.dropna(subset=["target"])
-    model = REGISTRY["v1_linear"]().fit(train, seed=0)
-    pred = model.predict(feats)
-    expected = np.log((feats["close"] + 2.0) / feats["close"]).to_numpy()
-    np.testing.assert_allclose(pred, expected, atol=1e-8)
+    pred = REGISTRY["v1_linear"]().fit(train, seed=0).predict(feats)
+    np.testing.assert_allclose(pred, _implied(feats), atol=1e-8)
 
 
-def test_v1_linear_label_survives_non_contiguous_train(train, feats):
-    gappy = train.iloc[::2]
-    model = REGISTRY["v1_linear"]().fit(gappy, seed=0)
-    assert np.isfinite(model.predict(feats)).all()
+def test_v1_linear_label_survives_non_contiguous_train():
+    feats = _linear_path_feats()
+    gappy = feats.dropna(subset=["target"]).iloc[::2]
+    pred = REGISTRY["v1_linear"]().fit(gappy, seed=0).predict(feats)
+    np.testing.assert_allclose(pred, _implied(feats), atol=1e-8)
 
 
 def test_lgbm_is_deterministic_for_seed(train, feats):
