@@ -51,6 +51,8 @@ def env(tmp_path, monkeypatch):
         "--scores", str(tmp_path / "d" / "scores.csv"),
         "--models-dir", str(tmp_path / "models"),
         "--site-dir", str(tmp_path / "site"),
+        "--readme", str(tmp_path / "README.md"),
+        "--chart", str(tmp_path / "docs" / "chart.svg"),
     ]  # fmt: skip
     return tmp_path, args
 
@@ -224,3 +226,32 @@ def test_day_two_appends_scores_and_shows_numeric_mae(env, monkeypatch):
             rf"<tr><td>{model}</td><td>1</td><td>(\d+\.\d{{2}})</td>", html
         )
         assert m, f"no numeric MAE for {model}"
+
+
+def test_daily_refreshes_readme_section_and_chart(env):
+    tmp, args = env
+    from goldpred.readme import MARK_END, MARK_START
+
+    readme = tmp / "README.md"
+    readme.write_text(f"# Repo\n\n{MARK_START}\nplaceholder\n{MARK_END}\n\n## More\n")
+    assert run(args, "train").exit_code == 0
+    r = run(args, "daily")
+    assert r.exit_code == 0, r.output
+    text = readme.read_text()
+    assert "placeholder" not in text
+    assert "](docs/chart.svg)" in text
+    assert text.startswith("# Repo\n") and text.endswith("\n## More\n")
+    assert (tmp / "docs" / "chart.svg").read_text().startswith("<svg")
+
+    before = readme.read_bytes(), (tmp / "docs" / "chart.svg").read_bytes()
+    assert run(args, "daily").exit_code == 0
+    after = readme.read_bytes(), (tmp / "docs" / "chart.svg").read_bytes()
+    assert before == after  # rerun on the same data changes nothing
+
+
+def test_daily_without_readme_still_succeeds(env):
+    tmp, args = env
+    assert run(args, "train").exit_code == 0
+    r = run(args, "daily")
+    assert r.exit_code == 0, r.output
+    assert not (tmp / "README.md").exists()

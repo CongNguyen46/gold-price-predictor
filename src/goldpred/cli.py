@@ -1,5 +1,6 @@
 """Command-line entry point: fetch, train, forecast, score, build-site, daily."""
 
+import os
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -20,8 +21,9 @@ from goldpred.forecast_log import (
     read_log,
     verify_chain,
 )
+from goldpred.readme import render_chart_svg, render_section, update_readme
 from goldpred.score import score_forecasts, summarise_scores
-from goldpred.site import build_site
+from goldpred.site import _headline, build_site
 from goldpred.train import current_git_sha, load_models, train_all
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
@@ -37,12 +39,18 @@ ModelsOpt = Annotated[
     Path, typer.Option("--models-dir", help="Trained models directory.")
 ]
 SiteOpt = Annotated[Path, typer.Option("--site-dir", help="Site output directory.")]
+ReadmeOpt = Annotated[
+    Path, typer.Option("--readme", help="README with a latest-forecast section.")
+]
+ChartOpt = Annotated[Path, typer.Option("--chart", help="SVG chart for the README.")]
 
 DEFAULT_CONFIG = Path("config.yaml")
 DEFAULT_LOG = Path("data/forecasts/forecasts.csv")
 DEFAULT_SCORES = Path("data/forecasts/scores.csv")
 DEFAULT_MODELS = Path("models")
 DEFAULT_SITE = Path("site")
+DEFAULT_README = Path("README.md")
+DEFAULT_CHART = Path("docs/forecast-chart.svg")
 
 _EXPECTED_ERRORS = (FetchError, ChainError, ValueError, FileNotFoundError)
 
@@ -107,6 +115,28 @@ def _site(cfg, prices, log, scores, summary, site_dir: Path) -> None:
     typer.echo(f"Site written to {out}")
 
 
+def _pages_url() -> str:
+    repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
+    if "/" not in repo:
+        return ""
+    owner, name = repo.split("/", 1)
+    return f"https://{owner.lower()}.github.io/{name}/"
+
+
+def _readme(cfg, prices, log, summary, readme: Path, chart: Path) -> None:
+    """Refresh the README's latest-forecast section and its SVG chart."""
+    if not readme.exists():
+        typer.echo(f"No {readme}; skipping README update.")
+        return
+    headline = _headline(log, cfg.headline_model)
+    chart.parent.mkdir(parents=True, exist_ok=True)
+    chart.write_text(render_chart_svg(prices, headline), encoding="utf-8")
+    rel = Path(os.path.relpath(chart.resolve(), readme.resolve().parent)).as_posix()
+    section = render_section(headline, summary, _pages_url(), rel)
+    changed = update_readme(readme, section)
+    typer.echo(f"README {'updated' if changed else 'unchanged'}.")
+
+
 @app.command()
 def fetch(
     config: ConfigOpt = DEFAULT_CONFIG,
@@ -114,6 +144,8 @@ def fetch(
     scores: ScoresOpt = DEFAULT_SCORES,
     models_dir: ModelsOpt = DEFAULT_MODELS,
     site_dir: SiteOpt = DEFAULT_SITE,
+    readme: ReadmeOpt = DEFAULT_README,
+    chart: ChartOpt = DEFAULT_CHART,
 ) -> None:
     """Download prices and report the date range and flagged dates."""
     try:
@@ -129,6 +161,8 @@ def train(
     scores: ScoresOpt = DEFAULT_SCORES,
     models_dir: ModelsOpt = DEFAULT_MODELS,
     site_dir: SiteOpt = DEFAULT_SITE,
+    readme: ReadmeOpt = DEFAULT_README,
+    chart: ChartOpt = DEFAULT_CHART,
 ) -> None:
     """Fetch prices, build features and train all models."""
     try:
@@ -147,6 +181,8 @@ def forecast(
     scores: ScoresOpt = DEFAULT_SCORES,
     models_dir: ModelsOpt = DEFAULT_MODELS,
     site_dir: SiteOpt = DEFAULT_SITE,
+    readme: ReadmeOpt = DEFAULT_README,
+    chart: ChartOpt = DEFAULT_CHART,
 ) -> None:
     """Fetch prices and append the next forecast to the log."""
     try:
@@ -166,6 +202,8 @@ def score(
     scores: ScoresOpt = DEFAULT_SCORES,
     models_dir: ModelsOpt = DEFAULT_MODELS,
     site_dir: SiteOpt = DEFAULT_SITE,
+    readme: ReadmeOpt = DEFAULT_README,
+    chart: ChartOpt = DEFAULT_CHART,
 ) -> None:
     """Fetch prices and write the scores CSV."""
     try:
@@ -186,6 +224,8 @@ def build_site_cmd(
     scores: ScoresOpt = DEFAULT_SCORES,
     models_dir: ModelsOpt = DEFAULT_MODELS,
     site_dir: SiteOpt = DEFAULT_SITE,
+    readme: ReadmeOpt = DEFAULT_README,
+    chart: ChartOpt = DEFAULT_CHART,
 ) -> None:
     """Fetch prices and render the static site."""
     try:
@@ -206,8 +246,10 @@ def daily(
     scores: ScoresOpt = DEFAULT_SCORES,
     models_dir: ModelsOpt = DEFAULT_MODELS,
     site_dir: SiteOpt = DEFAULT_SITE,
+    readme: ReadmeOpt = DEFAULT_README,
+    chart: ChartOpt = DEFAULT_CHART,
 ) -> None:
-    """Fetch, forecast if there is a new trading day, score, and rebuild the site."""
+    """Fetch, forecast if there is a new trading day, score, rebuild the site and README."""
     try:
         cfg = load_config(config)
         existing = read_log(log)
@@ -216,6 +258,7 @@ def daily(
         _forecast_if_new(cfg, prices, existing, log, models_dir)
         current, scored, summary = _score(cfg, prices, log, scores)
         _site(cfg, prices, current, scored, summary, site_dir)
+        _readme(cfg, prices, current, summary, readme, chart)
     except _EXPECTED_ERRORS as exc:
         raise _fail(exc) from exc
 

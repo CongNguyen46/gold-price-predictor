@@ -4,11 +4,21 @@ A gold price forecasting package: compares naive, drift, linear, ridge and Light
 
 Not financial advice.
 
-## Live dashboard
+## Latest forecast
 
-https://congnguyen46.github.io/gold-price-predictor/
+<!-- goldpred:latest:start -->
+**2026-12-17: $3,647.70 (+0.24%)**
 
-(Live once the first daily run has deployed.)
+Model: ridge, from the 2026-12-16 close of $3,638.80.
+
+![Gold close over the last 6 months with the latest forecast](docs/forecast-chart.svg)
+
+Updated automatically each weekday. Interactive version: https://congnguyen46.github.io/gold-price-predictor/
+
+### Live track record
+
+No scored forecasts yet.
+<!-- goldpred:latest:end -->
 
 ## How it works
 
@@ -17,7 +27,7 @@ https://congnguyen46.github.io/gold-price-predictor/
 - Run 5 models (naive, drift, linear, ridge, LightGBM) to forecast the next day.
 - Append each forecast to a hash-chained log (`data/forecasts/forecasts.csv`).
 - Score past forecasts against what actually happened (`data/forecasts/scores.csv`).
-- Render a static site from the log and scores, published with GitHub Pages.
+- Render a static site from the log and scores, published with GitHub Pages, and refresh the "Latest forecast" section of this README with a static chart (`docs/forecast-chart.svg`).
 
 Dates and data handling:
 
@@ -57,7 +67,7 @@ The forecast log is permanent once published, so the order matters. Every log ro
 2. Retrain from the new HEAD (`uv run goldpred train`) and commit `models/`, so each `meta.json` carries a real, clean `git_sha`.
 3. Create a public GitHub repo named `gold-price-predictor`, add it as `origin`, and push `main`. In Settings > Pages, set Source to "GitHub Actions".
 4. Run Actions > "daily" > Run workflow by hand. This first Actions run writes the genesis rows of the log with the real `GITHUB_SHA`.
-5. Turn on branch protection: Settings > Branches, protect `main` against force-pushes and deletion, and allow `github-actions[bot]` to push.
+5. Protect `main`: Settings > Rules > Rulesets > New branch ruleset, target the default branch, empty bypass list, and turn on only "Restrict deletions" and "Block force pushes". Don't require pull requests or status checks: the daily job pushes straight to `main`, and these two rules don't block a normal push. Optionally add a tag ruleset for `record-*` with "Restrict updates" and "Restrict deletions" (leave "Restrict creations" off so the job can create tags).
 
 Expected result: a green run, a `forecast: <date>` commit, and the dashboard live at the link above.
 
