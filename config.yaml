@@ -1,0 +1,11 @@
+gold_ticker: GC=F
+exog:
+  dxy: DX-Y.NYB
+  tnx: ^TNX
+  spx: ^GSPC
+  vix: ^VIX
+start: "2010-01-01"
+horizon: 1
+seed: 42
+headline_model: ridge
+models: [naive, drift, v1_linear, ridge, lgbm]
