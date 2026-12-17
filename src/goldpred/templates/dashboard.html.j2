@@ -54,6 +54,22 @@ footer{margin-top:2rem;font-size:.85rem;color:#666}
 {% endif %}
 </section>
 
+{% if backtest %}
+<section>
+<h2>Backtest</h2>
+<p class="muted">{{ backtest.intro }}</p>
+<table>
+<thead><tr><th>Model</th><th>Days</th><th>MAE</th><th>RMSE</th><th>MAPE</th><th>Direction hit rate</th><th>MAE vs naive</th><th>DM p-value vs naive</th></tr></thead>
+<tbody>
+{% for r in backtest.rows %}
+<tr><td>{{ r.model }}</td><td>{{ r.n }}</td><td>{{ r.mae }}</td><td>{{ r.rmse }}</td><td>{{ r.mape }}</td><td>{{ r.hit }}</td><td>{{ r.ratio }}</td><td>{{ r.p }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+<p>{{ backtest.champion_html }}</p>
+</section>
+{% endif %}
+
 <footer>
 <p>Last updated {{ built }}</p>
 <p>Not financial advice.{% if repo_url %} <a href="{{ repo_url }}">GitHub repository</a>{% endif %}</p>

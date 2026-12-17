@@ -201,6 +201,10 @@ def test_load_results(tmp_path):
     nochamp.write_text("{}")
     with pytest.raises(ValueError):
         load_results(nochamp)
+    badchamp = tmp_path / "bc.json"
+    badchamp.write_text('{"champion": "lgbm"}')
+    with pytest.raises(ValueError):
+        load_results(badchamp)
     ok = tmp_path / "ok.json"
     ok.write_text('{"champion": null}')
     assert load_results(ok) == {"champion": None}

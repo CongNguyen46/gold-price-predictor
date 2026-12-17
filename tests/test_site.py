@@ -169,3 +169,50 @@ def test_values_are_html_escaped(tmp_path, prices, cfg, empty_scores):
     html = _html(build_site(prices, log, empty_scores, summary, cfg, tmp_path, BUILT))
     assert "&lt;b&gt;x&lt;/b&gt;" in html
     assert "<b>x</b>" not in html
+
+
+def _bt(champion):
+    keys = ["model", "n", "mae", "rmse", "mape", "hit_rate",
+            "mae_ratio_vs_naive", "dm_stat", "dm_pvalue"]
+    rows = [
+        dict(zip(keys, ["naive", 100, 10.0, 12.0, 0.5, None, 1.0, None, None])),
+        dict(zip(keys, ["lgbm", 100, 10.5, 12.5, 0.52, 0.51, 1.05, 1.2, 0.23])),
+    ]
+    return {
+        "data_end": "2026-12-16",
+        "test_start": "2020-01-01",
+        "refit_every": 21,
+        "recent_years": 2,
+        "periods": {"full": {"rows": rows}},
+        "champion": champion,
+    }
+
+
+def test_site_backtest_section_when_nothing_beats_naive(
+    tmp_path, prices, log, cfg, empty_scores, empty_summary
+):
+    champ = {
+        "model": "lgbm", "mae_ratio_vs_naive": 1.05, "dm_stat": 1.2,
+        "dm_pvalue": 0.23, "beats_naive": False, "significant": False,
+    }
+    html = _html(
+        build_site(
+            prices, log, empty_scores, empty_summary, cfg, tmp_path, BUILT,
+            backtest=_bt(champ),
+        )
+    )
+    assert "<h2>Backtest</h2>" in html
+    assert "No model beats the naive" in html
+    assert "<strong>lgbm</strong>" in html
+    assert "**" not in html
+    assert "<td>naive</td>" in html and "<td>lgbm</td>" in html
+    assert html.index("Live track record") < html.index("<h2>Backtest</h2>")
+
+
+def test_site_without_backtest_has_no_backtest_heading(
+    tmp_path, prices, log, cfg, empty_scores, empty_summary
+):
+    html = _html(
+        build_site(prices, log, empty_scores, empty_summary, cfg, tmp_path, BUILT)
+    )
+    assert "Backtest" not in html

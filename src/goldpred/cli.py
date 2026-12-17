@@ -1,5 +1,6 @@
 """Command-line entry point: fetch, train, forecast, score, build-site, daily."""
 
+import dataclasses
 import os
 import time
 from collections.abc import Callable
@@ -36,7 +37,13 @@ from goldpred.readme import (
     render_section,
     update_readme,
 )
-from goldpred.report import build_results, render_backtest_section, write_report
+from goldpred.report import (
+    build_results,
+    headline_model,
+    load_results,
+    render_backtest_section,
+    write_report,
+)
 from goldpred.score import score_forecasts, summarise_scores
 from goldpred.site import _headline, build_site
 from goldpred.train import current_git_sha, load_models, train_all
@@ -137,8 +144,25 @@ def _score(
     return log, scores, summarise_scores(scores)
 
 
-def _site(cfg, prices, log, scores, summary, site_dir: Path) -> None:
-    out = build_site(prices, log, scores, summary, cfg, site_dir, datetime.now(UTC))
+def _with_champion(cfg: Config, reports_dir: Path) -> tuple[Config, dict | None]:
+    """Config whose headline model is the backtest champion, plus the results.
+
+    A missing results file means "no champion yet"; a malformed one warns and
+    is ignored, so it can never fail a daily run.
+    """
+    path = reports_dir / "results.json"
+    try:
+        results = load_results(path)
+    except ValueError as exc:
+        typer.echo(f"warning: ignoring {path}: {exc}", err=True)
+        results = None
+    return dataclasses.replace(cfg, headline_model=headline_model(cfg, results)), results
+
+
+def _site(cfg, prices, log, scores, summary, site_dir: Path, backtest=None) -> None:
+    out = build_site(
+        prices, log, scores, summary, cfg, site_dir, datetime.now(UTC), backtest
+    )
     typer.echo(f"Site written to {out}")
 
 
@@ -276,7 +300,10 @@ def build_site_cmd(
         prices = _prices(cfg, existing)
         verify_chain(existing)
         scores = score_forecasts(existing, prices)
-        _site(cfg, prices, existing, scores, summarise_scores(scores), site_dir)
+        cfg, results = _with_champion(cfg, reports_dir)
+        _site(
+            cfg, prices, existing, scores, summarise_scores(scores), site_dir, results
+        )
     except _EXPECTED_ERRORS as exc:
         raise _fail(exc) from exc
 
@@ -302,7 +329,8 @@ def daily(
         verify_chain(existing)
         _forecast_if_new(cfg, prices, existing, log, models_dir)
         current, scored, summary = _score(cfg, prices, log, scores)
-        _site(cfg, prices, current, scored, summary, site_dir)
+        cfg, results = _with_champion(cfg, reports_dir)
+        _site(cfg, prices, current, scored, summary, site_dir, results)
         _readme(cfg, prices, current, summary, readme, chart)
     except _EXPECTED_ERRORS as exc:
         raise _fail(exc) from exc

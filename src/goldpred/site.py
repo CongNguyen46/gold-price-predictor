@@ -2,12 +2,14 @@
 
 import math
 import os
+import re
 from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
 import plotly.graph_objects as go
 from jinja2 import Environment, PackageLoader
+from markupsafe import Markup, escape
 
 from goldpred.config import Config
 
@@ -71,7 +73,10 @@ def build_site(
     cfg: Config,
     out_dir: Path,
     built_utc: datetime,
+    backtest: dict | None = None,
 ) -> Path:
+    from goldpred.report import backtest_view  # report imports this module
+
     headline = _headline(log, cfg.headline_model)
     repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
     env = Environment(
@@ -79,6 +84,13 @@ def build_site(
         autoescape=True,
     )
     env.filters["fmt"] = _fmt
+    view = None
+    if backtest is not None:
+        view = backtest_view(backtest)
+        # Escape first, then turn the report's **bold** markers into <strong>.
+        view["champion_html"] = Markup(
+            re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", str(escape(view["champion_text"])))
+        )
     html = env.get_template("dashboard.html.j2").render(
         headline=headline,
         headline_model=cfg.headline_model,
@@ -87,6 +99,7 @@ def build_site(
         latest_as_of=headline["as_of"] if headline else "",
         chart_html=_chart(prices, headline),
         summary=summary.to_dict("records"),
+        backtest=view,
         built=built_utc.strftime("%Y-%m-%d %H:%M UTC"),
         repo_url=f"https://github.com/{repo}" if repo else "",
     )

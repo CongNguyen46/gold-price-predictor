@@ -1,3 +1,4 @@
+import json
 import os
 import re
 
@@ -55,7 +56,7 @@ def env(tmp_path, monkeypatch):
         "--chart", str(tmp_path / "docs" / "chart.svg"),
         "--reports-dir", str(tmp_path / "reports"),
         "--snapshots-dir", str(tmp_path / "snaps"),
-    ]  # fmt: skip
+    ]
     return tmp_path, args
 
 
@@ -319,3 +320,59 @@ def test_backtest_too_little_history_exits_1(env):
     )
     r = run(args, "backtest")
     assert r.exit_code == 1
+
+
+def _results(champion_model):
+    champ = (
+        None
+        if champion_model is None
+        else {
+            "model": champion_model, "mae_ratio_vs_naive": 1.02, "dm_stat": 0.5,
+            "dm_pvalue": 0.6, "beats_naive": False, "significant": False,
+        }
+    )
+    return json.dumps(
+        {
+            "data_end": "2026-01-01", "test_start": "2020-01-01", "refit_every": 21,
+            "recent_years": 2, "champion": champ,
+            "periods": {"full": {"rows": [{
+                "model": "naive", "n": 10, "mae": 1.0, "rmse": 1.0, "mape": 0.1,
+                "hit_rate": None, "mae_ratio_vs_naive": 1.0, "dm_stat": None,
+                "dm_pvalue": None}]}},
+        }
+    )
+
+
+def _daily_with_results(env, text):
+    from goldpred.readme import MARK_END, MARK_START
+
+    tmp, args = env
+    (tmp / "reports").mkdir()
+    (tmp / "reports" / "results.json").write_text(text)
+    (tmp / "README.md").write_text(f"{MARK_START}\nx\n{MARK_END}\n")
+    assert run(args, "train").exit_code == 0
+    r = run(args, "daily")
+    return tmp, r
+
+
+def test_daily_headline_follows_champion(env):
+    tmp, r = _daily_with_results(env, _results("lgbm"))
+    assert r.exit_code == 0, r.output
+    assert "Model: lgbm" in (tmp / "site" / "index.html").read_text()
+    assert "lgbm" in (tmp / "README.md").read_text()
+    assert "<h2>Backtest</h2>" in (tmp / "site" / "index.html").read_text()
+
+
+def test_daily_champion_not_in_models_falls_back(env):
+    tmp, r = _daily_with_results(env, _results("zzz"))
+    assert r.exit_code == 0, r.output
+    assert "Model: ridge" in (tmp / "site" / "index.html").read_text()
+    assert "zzz" not in (tmp / "README.md").read_text()
+
+
+def test_daily_malformed_results_warns_and_continues(env):
+    tmp, r = _daily_with_results(env, "{")
+    assert r.exit_code == 0, r.output
+    assert "warning: ignoring" in r.output
+    assert len(read_log(tmp / "d" / "forecasts.csv")) == 5
+    assert "<h2>Backtest</h2>" not in (tmp / "site" / "index.html").read_text()

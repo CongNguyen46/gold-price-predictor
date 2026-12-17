@@ -111,12 +111,37 @@ def _champion_text(results: dict) -> str:
     return head + f"but a Diebold–Mariano test can't tell that apart from luck (p = {p})."
 
 
-def render_backtest_section(results: dict) -> str:
-    lines = [
-        (
+def backtest_view(results: dict) -> dict:
+    """Formatted pieces of the backtest table, shared by Markdown and HTML."""
+    rows = []
+    for r in results["periods"]["full"]["rows"]:
+        hit = _fmt(r["hit_rate"], ".1f", 100)
+        rows.append(
+            {
+                "model": r["model"],
+                "n": _fmt(r["n"], ".0f"),
+                "mae": _fmt(r["mae"]),
+                "rmse": _fmt(r["rmse"]),
+                "mape": _fmt(r["mape"]) + "%",
+                "hit": hit if hit == "—" else hit + "%",
+                "ratio": _fmt(r["mae_ratio_vs_naive"]),
+                "p": _fmt(r["dm_pvalue"], ".3f"),
+            }
+        )
+    return {
+        "intro": (
             f"Walk-forward backtest, {results['test_start']} to {results['data_end']}, "
             f"refit every {results['refit_every']} trading days."
         ),
+        "rows": rows,
+        "champion_text": _champion_text(results),
+    }
+
+
+def render_backtest_section(results: dict) -> str:
+    view = backtest_view(results)
+    lines = [
+        view["intro"],
         "",
         (
             "| Model | Days | MAE | RMSE | MAPE | Direction hit rate | MAE vs naive "
@@ -124,15 +149,12 @@ def render_backtest_section(results: dict) -> str:
         ),
         "|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
-    for r in results["periods"]["full"]["rows"]:
-        hit = _fmt(r["hit_rate"], ".1f", 100)
+    for r in view["rows"]:
         lines.append(
-            f"| {r['model']} | {_fmt(r['n'], '.0f')} | {_fmt(r['mae'])} "
-            f"| {_fmt(r['rmse'])} | {_fmt(r['mape'])}% "
-            f"| {hit if hit == '—' else hit + '%'} "
-            f"| {_fmt(r['mae_ratio_vs_naive'])} | {_fmt(r['dm_pvalue'], '.3f')} |"
+            f"| {r['model']} | {r['n']} | {r['mae']} | {r['rmse']} | {r['mape']} "
+            f"| {r['hit']} | {r['ratio']} | {r['p']} |"
         )
-    lines += ["", _champion_text(results)]
+    lines += ["", view["champion_text"]]
     return "\n".join(lines)
 
 
@@ -154,6 +176,8 @@ def load_results(path: Path) -> dict | None:
         raise ValueError(f"{path} is not valid JSON: {exc}") from exc
     if not isinstance(data, dict) or "champion" not in data:
         raise ValueError(f"{path} has no 'champion' key")
+    if data["champion"] is not None and not isinstance(data["champion"], dict):
+        raise ValueError(f"{path} 'champion' must be an object or null")
     return data
 
 
