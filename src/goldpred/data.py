@@ -81,7 +81,7 @@ def fetch_prices(
     for name, ticker in cfg.exog.items():
         ex = _clean(_download_with_retry(ticker, cfg.start, downloader, sleep))
         # Forward-fill from the exog's own prior dates onto gold's calendar.
-        out[name] = ex["Close"].reindex(gold.index, method="ffill", limit=FFILL_LIMIT)
+        out[name] = ex["Close"].dropna().reindex(gold.index, method="ffill", limit=FFILL_LIMIT)
 
     return out.dropna()
 

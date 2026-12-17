@@ -164,3 +164,27 @@ def test_validate_raises_on_empty_and_non_positive():
         validate_prices(prices([]), None)
     with pytest.raises(FetchError):
         validate_prices(prices([100.0, 0.0, 100.0]), None)
+
+
+@pytest.mark.parametrize(
+    "now,day,kept",
+    [
+        # 21:30 UTC is after 17:00 on the UTC clock but 16:30 EST: drop.
+        (datetime(2026, 12, 17, 21, 30, tzinfo=UTC), "2026-12-17", False),
+        # Same UTC instant in July is 17:30 EDT: keep.
+        (datetime(2026, 7, 15, 21, 30, tzinfo=UTC), "2026-07-15", True),
+    ],
+)
+def test_partial_bar_boundary_depends_on_new_york_conversion(now, day, kept):
+    gold = pd.date_range(end=day, periods=3)
+    out = run(make(gold), now=now)
+    assert (out.index[-1] == pd.Timestamp(day)) is kept
+
+
+def test_exog_nan_close_on_latest_day_is_forward_filled():
+    gold = pd.date_range("2026-12-14", periods=5)
+    fake = make(gold)
+    fake.frames["^VIX"].iloc[-1, fake.frames["^VIX"].columns.get_loc("Close")] = np.nan
+    out = run(fake)
+    assert out.index[-1] == gold[-1]
+    assert out.loc[gold[-1], "vix"] == out.loc[gold[-2], "vix"]
