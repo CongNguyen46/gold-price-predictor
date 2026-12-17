@@ -1,0 +1,43 @@
+"""Turn trained models and the latest feature row into forecast-log rows."""
+
+import math
+from datetime import UTC, datetime
+
+import pandas as pd
+from pandas.tseries.offsets import BDay
+
+from goldpred.config import Config
+from goldpred.models import Model
+
+
+def make_forecast_rows(
+    features: pd.DataFrame,
+    models: dict[str, tuple[Model, dict]],
+    cfg: Config,
+    run_utc: datetime,
+    git_sha: str,
+) -> list[dict[str, str]]:
+    """One row per model, forecast from the last feature row."""
+    last = features.iloc[[-1]]
+    as_of = last.index[0]
+    target = as_of + BDay(cfg.horizon)
+    last_close = float(last["close"].iloc[0])
+    run = run_utc.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    rows = []
+    for name, (model, meta) in models.items():
+        pred_return = float(model.predict(last)[0])
+        rows.append(
+            {
+                "run_utc": run,
+                "as_of_date": as_of.date().isoformat(),
+                "target_date": target.date().isoformat(),
+                "horizon": str(cfg.horizon),
+                "model": name,
+                "model_version": str(meta["trained_through"]),
+                "pred_return": f"{pred_return:.8f}",
+                "pred_price": f"{last_close * math.exp(pred_return):.4f}",
+                "last_close": f"{last_close:.4f}",
+                "git_sha": git_sha,
+            }
+        )
+    return rows
