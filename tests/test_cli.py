@@ -138,3 +138,45 @@ def test_fetch_train_forecast_score_build_site(env):
     assert (tmp / "d" / "scores.csv").exists()
     assert run(args, "build-site").exit_code == 0
     assert (tmp / "site" / "index.html").exists()
+
+
+def _patched_downloader(n: int = 300, **overrides):
+    """fake_downloader with per-ticker frame edits applied after the fact."""
+    base = fake_downloader(n)
+
+    def dl(ticker: str, start: str) -> pd.DataFrame:
+        df = base(ticker, start)
+        edit = overrides.get(ticker)
+        return edit(df.copy()) if edit else df
+
+    return dl
+
+
+def test_daily_forecasts_when_latest_volume_is_nan(env, monkeypatch):
+    tmp, args = env
+    assert run(args, "train").exit_code == 0
+
+    def nan_volume(df):
+        df.iloc[-1, df.columns.get_loc("Volume")] = float("nan")
+        return df
+
+    monkeypatch.setattr(cli, "DOWNLOADER", _patched_downloader(**{"GC=F": nan_volume}))
+    r = run(args, "daily")
+    assert r.exit_code == 0, r.output
+    log = read_log(tmp / "d" / "forecasts.csv")
+    assert len(log) == 5
+    assert set(log["as_of_date"]) == {make_prices(300).index[-1].date().isoformat()}
+
+
+def test_daily_exits_nonzero_when_latest_bar_has_stale_exog(env, monkeypatch):
+    tmp, args = env
+    assert run(args, "train").exit_code == 0
+    monkeypatch.setattr(
+        cli, "DOWNLOADER", _patched_downloader(VIX=lambda df: df.iloc[:-4])
+    )
+    r = run(args, "daily")
+    assert r.exit_code == 1
+    latest = make_prices(300).index[-1].date().isoformat()
+    assert f"latest gold bar {latest} could not be turned into features" in r.output
+    assert not (tmp / "d").exists()
+    assert not (tmp / "site").exists()

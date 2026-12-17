@@ -12,6 +12,7 @@ import yfinance as yf
 from goldpred.config import Config
 
 OHLCV = ["Open", "High", "Low", "Close", "Volume"]
+REQUIRED_COLUMNS = [c.lower() for c in OHLCV]
 ATTEMPTS = 3
 FFILL_LIMIT = 3
 JUMP_THRESHOLD = 0.15
@@ -81,23 +82,47 @@ def fetch_prices(
     now_ny = now.astimezone(NY)
 
     gold = _clean(_download_with_retry(cfg.gold_ticker, cfg.start, downloader, sleep))
+    _require_columns(cfg.gold_ticker, gold, OHLCV)
     gold = gold[OHLCV]
     gold.columns = [c.lower() for c in OHLCV]
 
     gold = gold[gold.index <= pd.Timestamp(last_complete_session(now_ny))]
+    gold = gold[gold["close"].notna()]
+    # A missing high/low must not cost the whole day: treat the bar as having
+    # no range (high = low = close, so hl_range = 0). A missing volume is left
+    # as NaN; build_features treats it as "no volume change".
+    for col in ("high", "low"):
+        gold[col] = gold[col].fillna(gold["close"])
 
     out = gold
     for name, ticker in cfg.exog.items():
         ex = _clean(_download_with_retry(ticker, cfg.start, downloader, sleep))
+        _require_columns(ticker, ex, ["Close"])
         # Forward-fill from the exog's own prior dates onto gold's calendar.
         out[name] = ex["Close"].dropna().reindex(gold.index, method="ffill", limit=FFILL_LIMIT)
 
-    return out.dropna()
+    out = out.dropna(subset=list(cfg.exog))
+    # The latest completed gold bar with a close, before exog-based dropping.
+    # Callers compare it with the latest feature date so a day lost to stale
+    # exog data fails loudly instead of being skipped.
+    out.attrs["last_gold_bar"] = gold.index.max().date() if len(gold) else None
+    return out
+
+
+def _require_columns(ticker: str, df: pd.DataFrame, cols: list[str]) -> None:
+    missing = [c for c in cols if c not in df.columns]
+    if missing:
+        raise FetchError(f"{ticker}: missing columns {missing}")
 
 
 def validate_prices(prices: pd.DataFrame, last_logged_as_of: date | None) -> list[date]:
     if prices.empty:
         raise FetchError("price frame is empty")
+    missing = [c for c in REQUIRED_COLUMNS if c not in prices.columns]
+    if missing:
+        raise FetchError(f"price frame is missing columns {missing}")
+    if prices["close"].isna().any():
+        raise FetchError("price frame has a NaN close")
     cols = [c for c in prices.columns if c != "volume"]
     if (prices[cols] <= 0).any().any():
         raise FetchError("non-positive price found")

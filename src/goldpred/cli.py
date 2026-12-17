@@ -73,6 +73,12 @@ def _forecast_if_new(
     """Append one row per model for the latest feature date, if not yet logged."""
     features = build_features(prices)
     latest = features.index[-1].date()
+    bar = prices.attrs["last_gold_bar"]  # set by fetch_prices
+    if bar is not None and latest < bar:
+        raise FetchError(
+            f"latest gold bar {bar.isoformat()} could not be turned into features "
+            "(missing exog/indicator data); refusing to skip silently"
+        )
     last = last_as_of(log)
     if last is not None and latest <= last:
         typer.echo("No new trading day; skipping forecast.")

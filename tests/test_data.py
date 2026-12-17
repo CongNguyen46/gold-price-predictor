@@ -144,7 +144,11 @@ def test_naive_now_treated_as_utc():
 
 def prices(closes, start="2026-12-01"):
     idx = pd.date_range(start, periods=len(closes))
-    return pd.DataFrame({"close": closes, "open": closes}, index=idx)
+    return pd.DataFrame(
+        {"open": closes, "high": closes, "low": closes, "close": closes,
+         "volume": [1000.0] * len(closes)},
+        index=idx,
+    )
 
 
 def test_validate_flags_moves_over_15_percent():
@@ -210,3 +214,59 @@ def test_bars_dated_after_last_complete_session_are_dropped(now, gold_end, lates
     gold = pd.bdate_range(end=gold_end, periods=6)
     out = run(make(gold), now=now)
     assert out.index[-1] == pd.Timestamp(latest)
+
+
+def _nan_latest(fake, ticker, col):
+    df = fake.frames[ticker]
+    df.iloc[-1, df.columns.get_loc(col)] = np.nan
+
+
+def test_nan_volume_on_latest_day_keeps_row():
+    gold = pd.date_range("2026-12-14", periods=5)
+    fake = make(gold)
+    _nan_latest(fake, "GC=F", "Volume")
+    out = run(fake)
+    assert out.index[-1] == gold[-1]
+    assert np.isnan(out.loc[gold[-1], "volume"])
+
+
+@pytest.mark.parametrize("col", ["High", "Low"])
+def test_nan_high_or_low_on_latest_day_is_set_to_close(col):
+    gold = pd.date_range("2026-12-14", periods=5)
+    fake = make(gold)
+    _nan_latest(fake, "GC=F", col)
+    out = run(fake)
+    assert out.index[-1] == gold[-1]
+    last = out.loc[gold[-1]]
+    assert last[col.lower()] == last["close"]
+    assert not last[["open", "high", "low", "close"]].isna().any()
+
+
+def test_nan_close_row_is_dropped():
+    gold = pd.date_range("2026-12-14", periods=5)
+    fake = make(gold)
+    _nan_latest(fake, "GC=F", "Close")
+    out = run(fake)
+    assert out.index[-1] == gold[-2]
+    assert out.attrs["last_gold_bar"] == gold[-2].date()
+
+
+def test_last_gold_bar_recorded_even_when_latest_row_dropped_for_stale_exog():
+    gold = pd.date_range("2026-12-10", periods=8)
+    out = run(make(gold, {"^VIX": gold[:-4]}))  # 4 days stale > ffill limit 3
+    assert out.index[-1] == gold[-2]
+    assert out.attrs["last_gold_bar"] == gold[-1].date()
+
+
+def test_last_gold_bar_ignores_partial_bars():
+    gold = pd.bdate_range(end="2026-07-16", periods=6)
+    out = run(make(gold), now=datetime(2026, 7, 15, 22, 30, tzinfo=UTC))
+    assert out.attrs["last_gold_bar"] == date(2026, 7, 15)
+
+
+def test_validate_raises_on_nan_close_or_missing_column():
+    p = prices([100.0, np.nan, 101.0])
+    with pytest.raises(FetchError, match="NaN close"):
+        validate_prices(p, None)
+    with pytest.raises(FetchError, match="missing columns"):
+        validate_prices(prices([100.0, 101.0]).drop(columns=["volume"]), None)
