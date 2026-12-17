@@ -35,18 +35,25 @@ jobs:
       # Runs even if the daily step failed (but not if the run was cancelled):
       # goldpred may have appended to the log before failing in scoring or site
       # building, and that forecast must not be lost.
+      # Also commits the README's latest-forecast section and its chart.
       - name: Commit forecast data
         if: ${{ !cancelled() }}
         run: |
-          if [ -z "$(git status --porcelain data/forecasts)" ]; then
-            echo "No changes in data/forecasts"
+          paths="data/forecasts README.md docs/forecast-chart.svg"
+          if [ -z "$(git status --porcelain $paths)" ]; then
+            echo "No changes in $paths"
             exit 0
           fi
           as_of=$(tail -n 1 data/forecasts/forecasts.csv | cut -d, -f2)
+          if [ -n "$(git status --porcelain data/forecasts)" ]; then
+            msg="forecast: ${as_of}"
+          else
+            msg="readme: refresh for ${as_of}"
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898699+github-actions[bot]@users.noreply.github.com"
-          git add data/forecasts
-          git commit -m "forecast: ${as_of}"
+          git add $paths
+          git commit -m "$msg"
           git pull --rebase
           git push
 
