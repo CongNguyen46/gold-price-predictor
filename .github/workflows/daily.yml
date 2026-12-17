@@ -12,6 +12,9 @@ on:
 # No workflow-level permissions: each job asks for only what it needs.
 permissions: {}
 
+# GitHub cancels a *pending* run in this group when a newer one queues (the
+# running one is never cancelled); the daily 03:30 UTC backup run covers a
+# dropped daily run.
 concurrency:
   group: writes
   cancel-in-progress: false

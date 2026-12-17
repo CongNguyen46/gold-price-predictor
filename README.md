@@ -71,6 +71,14 @@ uv run goldpred daily --log /tmp/goldpred/forecasts.csv --scores /tmp/goldpred/s
 
 Go to Actions > backtest > Run workflow. It commits the results (`reports/backtest/`), the data snapshot it used (`data/snapshots/`) and the README backtest section. The dashboard picks up the champion on the next daily run.
 
+To reproduce the committed results from the committed snapshot, without touching any committed file:
+
+```
+uv run goldpred backtest --snapshot data/snapshots/<date>.csv --reports-dir /tmp/goldpred/reports --snapshots-dir /tmp/goldpred/snapshots --readme /tmp/goldpred/README.md
+```
+
+The numbers should match `reports/backtest/results.json`, apart from `git_sha`; LightGBM may differ in the last decimals across machines.
+
 ## Tamper evidence
 
 Each row in the forecast log contains the hash of the previous row, so editing or deleting an old row breaks the chain and is detectable. Branch protection on `main` (no force-push, no deletion) and weekly `record-YYYY-Www` tags add public, dated checkpoints of the log, and the commit history shows when each forecast was added.
