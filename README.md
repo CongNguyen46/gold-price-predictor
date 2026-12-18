@@ -109,7 +109,7 @@ To reproduce the committed results from the committed snapshot, without touching
 uv run goldpred backtest --snapshot data/snapshots/<date>.csv --reports-dir /tmp/goldpred/reports --snapshots-dir /tmp/goldpred/snapshots --readme /tmp/goldpred/README.md
 ```
 
-The numbers should match `reports/backtest/results.json`, apart from `git_sha`: results reproduce exactly from the snapshot.
+The numbers should match `reports/backtest/results.json`, apart from `git_sha`. Rerunning on the same platform gives byte-identical results (checked); on a different CPU type, results may differ in the last decimals.
 
 ## Tamper evidence
 
