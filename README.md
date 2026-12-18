@@ -1,6 +1,6 @@
 # goldpred
 
-A gold price forecasting package: compares naive, drift, linear, ridge and LightGBM models against honest baselines on daily gold futures data.
+A gold price forecasting package: compares naive, drift, linear, ridge, LightGBM and LSTM models against honest baselines on daily gold futures data.
 
 Not financial advice.
 
@@ -60,12 +60,14 @@ No eligible model beats the naive "tomorrow = today" forecast over the last 2 ye
 
 - Fetch daily gold futures prices.
 - Build features from the price history.
-- Run 5 models (naive, drift, linear, ridge, LightGBM) to forecast the next day.
+- Run 6 models (naive, drift, linear, ridge, LightGBM, LSTM) to forecast the next day. The LSTM reads the last 30 days of features; its scaler is fit on the training window only, its seeds are fixed, and it stops training early on the most recent tenth of the training windows.
 - Append each forecast to a hash-chained log (`data/forecasts/forecasts.csv`).
 - Score past forecasts against what actually happened (`data/forecasts/scores.csv`).
-- Backtest every model with a walk-forward test from 2020 on: refit on an expanding window every 21 trading days, then predict the days until the next refit. Each model is compared with naive using a Diebold-Mariano test. Naive and drift are baselines, not eligible to be champion. The champion is the eligible model (linear, ridge or LightGBM) with the lowest MAE ratio against naive over the last 2 years; if none beats naive, the report says so plainly, and also says whether a baseline does (`reports/backtest/`).
+- Backtest every model with a walk-forward test from 2020 on: refit on an expanding window every 21 trading days, then predict the days until the next refit. Each model is compared with naive using a Diebold-Mariano test. Naive and drift are baselines, not eligible to be champion. The champion is the eligible model (linear, ridge, LightGBM or LSTM) with the lowest MAE ratio against naive over the last 2 years; if none beats naive, the report says so plainly, and also says whether a baseline does (`reports/backtest/`).
 - Retrain the live models every Saturday (`retrain` workflow) and use the champion as the headline model.
 - Render a static site from the log and scores, published with GitHub Pages, and refresh the "Latest forecast" section of this README with a static chart (`docs/forecast-chart.svg`).
+
+v1 → v2: v1's LSTM leaked future information by scaling on the full series before the train/test split. v2 fits scaling only inside each training window.
 
 Dates and data handling:
 
@@ -107,7 +109,7 @@ To reproduce the committed results from the committed snapshot, without touching
 uv run goldpred backtest --snapshot data/snapshots/<date>.csv --reports-dir /tmp/goldpred/reports --snapshots-dir /tmp/goldpred/snapshots --readme /tmp/goldpred/README.md
 ```
 
-The numbers should match `reports/backtest/results.json`, apart from `git_sha`; LightGBM may differ in the last decimals across machines.
+The numbers should match `reports/backtest/results.json`, apart from `git_sha`. Rerunning on the same platform gives byte-identical results (checked); on a different CPU type, results may differ in the last decimals.
 
 ## Tamper evidence
 

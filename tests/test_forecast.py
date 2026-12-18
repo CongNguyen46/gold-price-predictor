@@ -105,7 +105,7 @@ class _Stub(Model):
     def fit(self, train, seed):
         return self
 
-    def predict(self, X):
+    def predict(self, X, history=None):
         return np.full(len(X), self.value)
 
     def save(self, dir):
@@ -146,3 +146,17 @@ def test_pred_price_exact_format(tmp_path: Path):
     last_close = float(feats["close"].iloc[-1])
     assert r["pred_return"] == "0.12345679"
     assert r["pred_price"] == f"{last_close * math.exp(0.123456789):.4f}"
+
+
+class _Recorder(_Stub):
+    def predict(self, X, history=None):
+        self.X, self.history = X, history
+        return super().predict(X, history)
+
+
+def test_history_is_prior_rows_and_x_is_last_row_without_target(tmp_path: Path):
+    feats, _ = _setup(tmp_path)
+    rec = _Recorder(0.01)
+    make_forecast_rows(feats, {"rec": (rec, {"trained_through": "x"})}, CFG, RUN, "a")
+    pd.testing.assert_frame_equal(rec.history, feats.iloc[:-1].drop(columns="target"))
+    pd.testing.assert_frame_equal(rec.X, feats.iloc[[-1]].drop(columns="target"))

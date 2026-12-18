@@ -1,6 +1,6 @@
 {
   "name": "ridge",
-  "trained_through": "2026-12-15",
+  "trained_through": "2026-12-16",
   "features": [
     "ret_lag_1",
     "ret_lag_2",
@@ -48,5 +48,5 @@
     "alpha": 1.0
   },
   "seed": 42,
-  "git_sha": "ed653b3c59dc3b4929f1c114953bdf86d9c45da1"
+  "git_sha": "55df17260b0ff30d05dde79b62600b4d64491876"
 }

@@ -23,19 +23,32 @@ class LgbmModel(Model):
             learning_rate=0.03,
             num_leaves=15,
             random_state=seed,
+            deterministic=True,
+            force_row_wise=True,
+            n_jobs=1,
             verbose=-1,
         )
         self.est.fit(train[FEATURE_COLUMNS], train["target"])
         return self
 
-    def predict(self, X: pd.DataFrame) -> np.ndarray:
+    def predict(
+        self, X: pd.DataFrame, history: pd.DataFrame | None = None
+    ) -> np.ndarray:
         assert self.est is not None, "model is not fitted"
         return self.est.predict(X[FEATURE_COLUMNS])
 
     def hyperparameters(self) -> dict:
         assert self.est is not None, "model is not fitted"
         params = self.est.get_params()
-        return {k: params[k] for k in ("n_estimators", "learning_rate", "num_leaves")}
+        keys = (
+            "n_estimators",
+            "learning_rate",
+            "num_leaves",
+            "deterministic",
+            "force_row_wise",
+            "n_jobs",
+        )
+        return {k: params[k] for k in keys}
 
     def save(self, dir: Path) -> None:
         joblib.dump(self.est, dir / "model.joblib")

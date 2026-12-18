@@ -8,7 +8,7 @@ start: "2010-01-01"
 horizon: 1
 seed: 42
 headline_model: ridge
-models: [naive, drift, v1_linear, ridge, lgbm]
+models: [naive, drift, v1_linear, ridge, lgbm, lstm]
 backtest:
   test_start: "2020-01-01"
   refit_every: 21

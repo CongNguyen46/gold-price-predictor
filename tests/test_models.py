@@ -18,12 +18,17 @@ def train(feats: pd.DataFrame) -> pd.DataFrame:
 
 
 def test_registry_keys():
-    assert set(REGISTRY) == {"naive", "drift", "v1_linear", "ridge", "lgbm"}
+    assert set(REGISTRY) == {"naive", "drift", "v1_linear", "ridge", "lgbm", "lstm"}
     for key, cls in REGISTRY.items():
         assert cls.name == key
 
 
-@pytest.mark.parametrize("name", list(REGISTRY))
+# The LSTM needs history rows (its causality tests live in tests/test_lstm.py), so
+# the generic checks below that call predict without history skip it.
+NON_SEQUENCE = [n for n in REGISTRY if n != "lstm"]
+
+
+@pytest.mark.parametrize("name", NON_SEQUENCE)
 def test_predict_shape_and_finite(name, train, feats):
     model = REGISTRY[name]().fit(train, seed=0)
     pred = model.predict(feats)
@@ -31,12 +36,22 @@ def test_predict_shape_and_finite(name, train, feats):
     assert np.isfinite(pred).all()
 
 
-@pytest.mark.parametrize("name", list(REGISTRY))
+@pytest.mark.parametrize("name", NON_SEQUENCE)
 def test_save_load_roundtrip_predicts_identically(name, train, feats, tmp_path):
     model = REGISTRY[name]().fit(train, seed=0)
     model.save(tmp_path)
     loaded = REGISTRY[name].load(tmp_path)
     np.testing.assert_array_equal(model.predict(feats), loaded.predict(feats))
+
+
+@pytest.mark.parametrize("name", NON_SEQUENCE)
+def test_predict_ignores_history_for_non_sequence_models(name, train, feats):
+    model = REGISTRY[name]().fit(train, seed=0)
+    X = feats.iloc[-5:].drop(columns="target")
+    history = feats.iloc[:-5].drop(columns="target")
+    np.testing.assert_array_equal(
+        model.predict(X, history=None), model.predict(X, history=history)
+    )
 
 
 def test_naive_predicts_zero(train, feats):
@@ -80,3 +95,10 @@ def test_lgbm_is_deterministic_for_seed(train, feats):
     a = REGISTRY["lgbm"]().fit(train, seed=7).predict(feats)
     b = REGISTRY["lgbm"]().fit(train, seed=7).predict(feats)
     np.testing.assert_array_equal(a, b)
+
+
+def test_lgbm_hyperparameters_record_determinism_settings(train):
+    hp = REGISTRY["lgbm"]().fit(train, seed=7).hyperparameters()
+    assert hp["deterministic"] is True
+    assert hp["force_row_wise"] is True
+    assert hp["n_jobs"] == 1
