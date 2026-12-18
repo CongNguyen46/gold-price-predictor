@@ -7,9 +7,11 @@ Not financial advice.
 ## Latest forecast
 
 <!-- goldpred:latest:start -->
-**2026-12-17: $3,647.70 (+0.24%)**
+**2026-12-18: $3,727.46 (+0.07%)**
 
-Model: ridge, from the 2026-12-16 close of $3,638.80.
+Model: lgbm, from the 2026-12-17 close of $3,725.00.
+
+Backtest: this model doesn't beat the naive "tomorrow = today" forecast; see the backtest section.
 
 ![Gold close over the last 6 months with the latest forecast](docs/forecast-chart.svg)
 
@@ -17,7 +19,13 @@ Updated automatically each weekday. Interactive version: https://congnguyen46.gi
 
 ### Live track record
 
-No scored forecasts yet.
+| Model | Scored | MAE | RMSE | MAPE | MAE vs naive | Direction hit rate |
+|---|---:|---:|---:|---:|---:|---:|
+| ridge | 1 | 77.30 | 77.30 | 2.08% | 0.897 | 100% |
+| lgbm | 1 | 84.52 | 84.52 | 2.27% | 0.981 | 100% |
+| v1_linear | 1 | 84.75 | 84.75 | 2.28% | 0.983 | 100% |
+| drift | 1 | 85.18 | 85.18 | 2.29% | 0.988 | 100% |
+| naive | 1 | 86.20 | 86.20 | 2.31% | 1.000 | — |
 <!-- goldpred:latest:end -->
 
 ## Backtest
