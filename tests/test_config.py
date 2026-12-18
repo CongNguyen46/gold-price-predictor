@@ -10,7 +10,7 @@ def test_load_config_reads_repo_config():
     assert cfg.gold_ticker == "GC=F"
     assert cfg.exog["tnx"] == "^TNX"
     assert cfg.horizon == 1
-    assert cfg.models == ["naive", "drift", "v1_linear", "ridge", "lgbm"]
+    assert cfg.models == ["naive", "drift", "v1_linear", "ridge", "lgbm", "lstm"]
     assert cfg.headline_model == "ridge"
 
 

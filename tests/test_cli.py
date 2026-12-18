@@ -10,6 +10,8 @@ from typer.testing import CliRunner
 from goldpred import cli
 from goldpred.data import FetchError
 from goldpred.forecast_log import LOG_COLUMNS, read_log, verify_chain
+from goldpred.models import REGISTRY
+from goldpred.models.lstm import LstmModel
 
 runner = CliRunner()
 
@@ -62,6 +64,27 @@ def env(tmp_path, monkeypatch):
 
 def run(args, cmd):
     return runner.invoke(cli.app, [cmd, *args])
+
+
+def test_train_then_daily_with_lstm(env, monkeypatch):
+    tmp, args = env
+    small = {"window": 10, "hidden": 8, "max_epochs": 3}
+
+    class TinyLstm(LstmModel):
+        def __init__(self, **kw):
+            super().__init__(**{**small, **kw})
+
+    monkeypatch.setitem(REGISTRY, "lstm", TinyLstm)
+    cfg = tmp / "config.yaml"
+    cfg.write_text(CONFIG.replace("lgbm]", "lgbm, lstm]"))
+    assert run(args, "train").exit_code == 0
+    assert (tmp / "models" / "lstm" / "model.pt").exists()
+    r = run(args, "daily")
+    assert r.exit_code == 0, r.output
+    log = read_log(tmp / "d" / "forecasts.csv")
+    assert len(log) == 6
+    assert "lstm" in set(log["model"])
+    verify_chain(log)
 
 
 def test_daily_appends_then_rerun_skips(env):

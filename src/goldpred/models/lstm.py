@@ -234,6 +234,11 @@ class LstmModel(Model):
     def load(cls, dir: Path) -> Self:
         params = json.loads((dir / "params.json").read_text())
         n_features = params.pop("n_features")
+        if n_features != len(FEATURE_COLUMNS):
+            raise ValueError(
+                f"saved LSTM was trained with n_features={n_features} but the code "
+                f"has {len(FEATURE_COLUMNS)} features; retrain the models"
+            )
         epochs_trained = params.pop("epochs_trained")
         best_val_loss = params.pop("best_val_loss")
         m = cls(**params)

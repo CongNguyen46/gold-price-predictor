@@ -1,3 +1,4 @@
+import json
 import math
 
 import numpy as np
@@ -95,6 +96,7 @@ def test_early_stopping_restores_best_and_bounds_epochs():
         train, seed=1
     )
     assert 1 <= m.epochs_trained <= 6
+    assert m.epochs_trained < 6  # stopped early, so restore-best is not vacuous
     assert isinstance(m.best_val_loss, float) and math.isfinite(m.best_val_loss)
     # the restored weights reproduce the best validation loss
     assert m._val_loss() == pytest.approx(m.best_val_loss, rel=1e-6)
@@ -139,3 +141,13 @@ def test_too_little_history_or_train_raises():
     with pytest.raises(ValueError, match="window"):
         LstmModel(**small).fit(train.iloc[: small["window"] + 9], seed=1)
     LstmModel(**small).fit(train.iloc[: small["window"] + 10], seed=1)
+
+
+def test_load_rejects_model_saved_with_different_feature_count(tmp_path):
+    m = LstmModel(**small).fit(train, seed=1)
+    m.save(tmp_path)
+    params = json.loads((tmp_path / "params.json").read_text())
+    params["n_features"] = len(FEATURE_COLUMNS) + 1
+    (tmp_path / "params.json").write_text(json.dumps(params))
+    with pytest.raises(ValueError, match="n_features"):
+        LstmModel.load(tmp_path)
