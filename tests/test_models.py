@@ -39,6 +39,16 @@ def test_save_load_roundtrip_predicts_identically(name, train, feats, tmp_path):
     np.testing.assert_array_equal(model.predict(feats), loaded.predict(feats))
 
 
+@pytest.mark.parametrize("name", list(REGISTRY))
+def test_predict_ignores_history_for_non_sequence_models(name, train, feats):
+    model = REGISTRY[name]().fit(train, seed=0)
+    X = feats.iloc[-5:].drop(columns="target")
+    history = feats.iloc[:-5].drop(columns="target")
+    np.testing.assert_array_equal(
+        model.predict(X, history=None), model.predict(X, history=history)
+    )
+
+
 def test_naive_predicts_zero(train, feats):
     pred = REGISTRY["naive"]().fit(train, seed=0).predict(feats)
     assert (pred == 0.0).all()

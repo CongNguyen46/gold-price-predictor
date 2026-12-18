@@ -16,7 +16,9 @@ class NaiveModel(Model):
     def fit(self, train: pd.DataFrame, seed: int) -> Self:
         return self
 
-    def predict(self, X: pd.DataFrame) -> np.ndarray:
+    def predict(
+        self, X: pd.DataFrame, history: pd.DataFrame | None = None
+    ) -> np.ndarray:
         return np.zeros(len(X))
 
     def save(self, dir: Path) -> None:

@@ -26,7 +26,9 @@ class V1LinearModel(Model):
         self.est = LinearRegression().fit(train[V1_COLUMNS], next_close)
         return self
 
-    def predict(self, X: pd.DataFrame) -> np.ndarray:
+    def predict(
+        self, X: pd.DataFrame, history: pd.DataFrame | None = None
+    ) -> np.ndarray:
         assert self.est is not None, "model is not fitted"
         pred_close = self.est.predict(X[V1_COLUMNS])
         return np.log(pred_close / X["close_lag_0"].to_numpy())

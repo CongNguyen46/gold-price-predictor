@@ -20,7 +20,9 @@ class DriftModel(Model):
         self.drift = float(train["target"].mean())
         return self
 
-    def predict(self, X: pd.DataFrame) -> np.ndarray:
+    def predict(
+        self, X: pd.DataFrame, history: pd.DataFrame | None = None
+    ) -> np.ndarray:
         return np.full(len(X), self.drift)
 
     def save(self, dir: Path) -> None:

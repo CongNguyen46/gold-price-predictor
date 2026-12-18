@@ -21,8 +21,14 @@ class Model(ABC):
         """Fit on rows that all have a non-NaN `target`."""
 
     @abstractmethod
-    def predict(self, X: pd.DataFrame) -> np.ndarray:
-        """Predicted next-day log returns, one per row."""
+    def predict(
+        self, X: pd.DataFrame, history: pd.DataFrame | None = None
+    ) -> np.ndarray:
+        """Predicted next-day log returns, one per row.
+
+        `history` holds feature rows (no `target`) dated strictly before
+        `X.index[0]`, in time order, for sequence models; others ignore it.
+        """
 
     @abstractmethod
     def save(self, dir: Path) -> None: ...

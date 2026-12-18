@@ -51,6 +51,7 @@ class SpyModel(Model):
     name = "spy"
     fits: ClassVar[list[tuple[pd.Timestamp, int, bool]]] = []
     predicts: ClassVar[list[pd.Timestamp]] = []
+    histories: ClassVar[list[pd.Timestamp]] = []
 
     def fit(self, train, seed):
         SpyModel.fits.append(
@@ -58,9 +59,13 @@ class SpyModel(Model):
         )
         return self
 
-    def predict(self, X):
+    def predict(self, X, history=None):
         assert "target" not in X.columns, "target leaked into predict"
+        assert history is not None and len(history) > 0
+        assert "target" not in history.columns, "target leaked into history"
+        assert history.index.max() < X.index.min()
         SpyModel.predicts.append(X.index.min())
+        SpyModel.histories.append(history.index.max())
         return np.zeros(len(X))
 
     def save(self, dir): ...
@@ -70,9 +75,12 @@ class SpyModel(Model):
 
 
 def test_no_training_row_on_or_after_block_start(features):
-    SpyModel.fits, SpyModel.predicts = [], []
+    SpyModel.fits, SpyModel.predicts, SpyModel.histories = [], [], []
     cfg = Config(**{**CFG.__dict__, "models": ["spy"]})
     walk_forward(features, cfg, registry={"spy": SpyModel})
+    for first_pred, hist_end in zip(SpyModel.predicts, SpyModel.histories, strict=True):
+        # History ends at the row right before the block start.
+        assert hist_end == features.index[features.index < first_pred][-1]
     assert len(SpyModel.fits) == len(SpyModel.predicts) > 1
     for (max_train, _, all_target), first_pred in zip(
         SpyModel.fits, SpyModel.predicts, strict=True

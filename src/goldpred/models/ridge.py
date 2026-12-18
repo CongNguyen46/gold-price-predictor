@@ -24,7 +24,9 @@ class RidgeModel(Model):
         self.est.fit(train[FEATURE_COLUMNS], train["target"])
         return self
 
-    def predict(self, X: pd.DataFrame) -> np.ndarray:
+    def predict(
+        self, X: pd.DataFrame, history: pd.DataFrame | None = None
+    ) -> np.ndarray:
         assert self.est is not None, "model is not fitted"
         return self.est.predict(X[FEATURE_COLUMNS])
 

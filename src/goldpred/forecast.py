@@ -21,13 +21,15 @@ def make_forecast_rows(
     if run_utc.tzinfo is None:
         raise ValueError("run_utc must be timezone-aware")
     last = features.iloc[[-1]]
+    X = last.drop(columns="target")
+    history = features.iloc[:-1].drop(columns="target")
     as_of = last.index[0]
     target = next_session(as_of.date(), cfg.horizon)
     last_close = float(last["close"].iloc[0])
     run = run_utc.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     rows = []
     for name, (model, meta) in models.items():
-        pred_return = float(model.predict(last)[0])
+        pred_return = float(model.predict(X, history)[0])
         pred_price = (
             last_close * math.exp(pred_return)
             if math.isfinite(pred_return)
