@@ -33,6 +33,8 @@ from goldpred.forecast_log import (
 from goldpred.readme import (
     BT_END,
     BT_START,
+    V1_END,
+    V1_START,
     render_chart_svg,
     render_section,
     update_readme,
@@ -48,6 +50,12 @@ from goldpred.report import (
 from goldpred.score import score_forecasts, summarise_scores
 from goldpred.site import _headline, build_site
 from goldpred.train import current_git_sha, load_models, train_all
+from goldpred.v1compare import (
+    compare_v1,
+    load_v1_close,
+    render_v1_section,
+    write_v1_report,
+)
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
 
@@ -69,6 +77,8 @@ ChartOpt = Annotated[Path, typer.Option("--chart", help="SVG chart for the READM
 ReportsOpt = Annotated[
     Path, typer.Option("--reports-dir", help="Backtest report directory.")
 ]
+V1CsvOpt = Annotated[Path, typer.Option("--v1-csv", help="v1's price CSV.")]
+V1DirOpt = Annotated[Path, typer.Option("--v1-dir", help="v1 comparison directory.")]
 SnapshotsOpt = Annotated[
     Path, typer.Option("--snapshots-dir", help="Price snapshot directory.")
 ]
@@ -86,6 +96,8 @@ DEFAULT_README = Path("README.md")
 DEFAULT_CHART = Path("docs/forecast-chart.svg")
 DEFAULT_REPORTS = Path("reports/backtest")
 DEFAULT_SNAPSHOTS = Path("data/snapshots")
+DEFAULT_V1_CSV = Path("data/v1/gold_price.csv")
+DEFAULT_V1_DIR = Path("reports/v1")
 
 _EXPECTED_ERRORS = (FetchError, ChainError, ValueError, FileNotFoundError)
 
@@ -345,6 +357,16 @@ def daily(
         raise _fail(exc) from exc
 
 
+def _v1_compare(
+    v1_csv: Path, v1_dir: Path, preds: pd.DataFrame | None, readme: Path
+) -> None:
+    """Re-run v1, write its report and refresh the README's v1 section."""
+    result = compare_v1(load_v1_close(v1_csv), preds)
+    write_v1_report(result, v1_dir)
+    update_readme(readme, render_v1_section(result), V1_START, V1_END)
+    typer.echo(f"v1 comparison written to {v1_dir}")
+
+
 @app.command()
 def backtest(
     config: ConfigOpt = DEFAULT_CONFIG,
@@ -357,6 +379,8 @@ def backtest(
     reports_dir: ReportsOpt = DEFAULT_REPORTS,
     snapshots_dir: SnapshotsOpt = DEFAULT_SNAPSHOTS,
     snapshot: SnapshotOpt = None,
+    v1_csv: V1CsvOpt = DEFAULT_V1_CSV,
+    v1_dir: V1DirOpt = DEFAULT_V1_DIR,
 ) -> None:
     """Walk-forward backtest from a price snapshot; write reports and README section."""
     try:
@@ -375,6 +399,10 @@ def backtest(
         )
         write_report(results, preds, reports_dir)
         update_readme(readme, render_backtest_section(results), BT_START, BT_END)
+        if v1_csv.exists():
+            _v1_compare(v1_csv, v1_dir, preds, readme)
+        else:
+            typer.echo(f"No {v1_csv}; skipping v1 comparison.")
     except _EXPECTED_ERRORS as exc:
         raise _fail(exc) from exc
     champ = results["champion"]
@@ -388,6 +416,30 @@ def backtest(
         typer.echo(
             f"No champion: no eligible model could be compared. Reports in {reports_dir}"
         )
+
+
+@app.command("v1-compare")
+def v1_compare(
+    config: ConfigOpt = DEFAULT_CONFIG,
+    log: LogOpt = DEFAULT_LOG,
+    scores: ScoresOpt = DEFAULT_SCORES,
+    models_dir: ModelsOpt = DEFAULT_MODELS,
+    site_dir: SiteOpt = DEFAULT_SITE,
+    readme: ReadmeOpt = DEFAULT_README,
+    chart: ChartOpt = DEFAULT_CHART,
+    reports_dir: ReportsOpt = DEFAULT_REPORTS,
+    snapshots_dir: SnapshotsOpt = DEFAULT_SNAPSHOTS,
+    snapshot: SnapshotOpt = None,
+    v1_csv: V1CsvOpt = DEFAULT_V1_CSV,
+    v1_dir: V1DirOpt = DEFAULT_V1_DIR,
+) -> None:
+    """Re-run v1 on its own data and compare it with naive and the v2 backtest."""
+    try:
+        path = reports_dir / "predictions.csv"
+        preds = pd.read_csv(path, parse_dates=["date"]) if path.exists() else None
+        _v1_compare(v1_csv, v1_dir, preds, readme)
+    except _EXPECTED_ERRORS as exc:
+        raise _fail(exc) from exc
 
 
 if __name__ == "__main__":

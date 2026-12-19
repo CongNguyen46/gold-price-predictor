@@ -43,7 +43,7 @@ jobs:
               *) git rm -q --ignore-unmatch -- "$f" ;;
             esac
           done
-          paths="data/snapshots reports/backtest README.md"
+          paths="data/snapshots reports/backtest reports/v1 README.md"
           if [ -z "$(git status --porcelain $paths)" ]; then
             echo "No changes in $paths"
             exit 0

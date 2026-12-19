@@ -19,6 +19,8 @@ MARK_START = "<!-- goldpred:latest:start -->"
 MARK_END = "<!-- goldpred:latest:end -->"
 BT_START = "<!-- goldpred:backtest:start -->"
 BT_END = "<!-- goldpred:backtest:end -->"
+V1_START = "<!-- goldpred:v1:start -->"
+V1_END = "<!-- goldpred:v1:end -->"
 
 WIDTH, HEIGHT = 800, 320
 PAD_L, PAD_R, PAD_T, PAD_B = 60, 20, 20, 40

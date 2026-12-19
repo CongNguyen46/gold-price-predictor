@@ -47,6 +47,8 @@ def fake_downloader(n: int = 300):
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "DOWNLOADER", fake_downloader())
+    # Relative defaults (such as data/v1 and reports/v1) must not touch the repo.
+    monkeypatch.chdir(tmp_path)
     (tmp_path / "config.yaml").write_text(CONFIG)
     args = [
         "--config", str(tmp_path / "config.yaml"),
@@ -334,6 +336,85 @@ def test_backtest_snapshot_and_reproduce(env, monkeypatch):
     assert first == second
     assert (tmp / "reports" / "predictions.csv").read_bytes() == preds1
     assert len(list((tmp / "snaps").glob("*.csv"))) == 1
+
+
+V1_README = (
+    "# x\n\n<!-- goldpred:v1:start -->\nold v1\n<!-- goldpred:v1:end -->\n"
+)
+
+
+def _v1_csv(tmp):
+    from test_v1compare import synthetic_close, write_v1_csv
+
+    close = synthetic_close(40)
+    path = tmp / "v1.csv"
+    write_v1_csv(path, close)
+    return close, path
+
+
+def test_v1_compare_command(env):
+    from test_v1compare import pred_rows, v1_test_dates
+
+    tmp, args = env
+    close, csv = _v1_csv(tmp)
+    (tmp / "reports").mkdir()
+    pred_rows("naive", close, v1_test_dates(close), 0.0).to_csv(
+        tmp / "reports" / "predictions.csv", index=False
+    )
+    (tmp / "README.md").write_text(V1_README)
+    v1_dir = tmp / "v1out"
+    r = run([*args, "--v1-csv", str(csv), "--v1-dir", str(v1_dir)], "v1-compare")
+    assert r.exit_code == 0, r.output
+    assert (v1_dir / "comparison.json").exists()
+    assert (v1_dir / "comparison.md").exists()
+    text = (tmp / "README.md").read_text()
+    assert "old v1" not in text
+    assert "MAE vs naive" in text
+    data = json.loads((v1_dir / "comparison.json").read_text())
+    assert data["v2_rows"][0]["model"] == "naive"
+
+
+def test_v1_compare_without_predictions(env):
+    tmp, args = env
+    _, csv = _v1_csv(tmp)
+    (tmp / "README.md").write_text(V1_README)
+    r = run([*args, "--v1-csv", str(csv), "--v1-dir", str(tmp / "v1out")], "v1-compare")
+    assert r.exit_code == 0, r.output
+    assert "The v2 rows appear after the next backtest run." in (tmp / "README.md").read_text()
+
+
+def test_v1_compare_missing_csv_exits_1(env):
+    tmp, args = env
+    r = run([*args, "--v1-csv", str(tmp / "nope.csv")], "v1-compare")
+    assert r.exit_code == 1
+
+
+def _backtest_env(tmp):
+    (tmp / "config.yaml").write_text(
+        CONFIG + 'backtest: {test_start: "2022-09-01", min_train_rows: 100}\n'
+    )
+    (tmp / "README.md").write_text(BT_README + V1_README)
+
+
+def test_backtest_writes_v1_comparison_when_csv_exists(env):
+    tmp, args = env
+    _backtest_env(tmp)
+    _, csv = _v1_csv(tmp)
+    v1_dir = tmp / "v1out"
+    r = run([*args, "--v1-csv", str(csv), "--v1-dir", str(v1_dir)], "backtest")
+    assert r.exit_code == 0, r.output
+    assert (v1_dir / "comparison.json").exists()
+    assert "MAE vs naive" in (tmp / "README.md").read_text()
+
+
+def test_backtest_skips_v1_when_csv_missing(env):
+    tmp, args = env
+    _backtest_env(tmp)
+    v1_dir = tmp / "v1out"
+    r = run([*args, "--v1-csv", str(tmp / "nope.csv"), "--v1-dir", str(v1_dir)], "backtest")
+    assert r.exit_code == 0, r.output
+    assert not (v1_dir / "comparison.json").exists()
+    assert "skipping v1" in r.output
 
 
 def test_backtest_too_little_history_exits_1(env):
