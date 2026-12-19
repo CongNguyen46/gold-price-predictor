@@ -444,3 +444,24 @@ def test_daily_garbled_results_warns_and_falls_back(env, text):
     assert len(read_log(tmp / "d" / "forecasts.csv")) == 5
     assert "Model: ridge" in (tmp / "site" / "index.html").read_text()
     assert "<h2>Backtest</h2>" not in (tmp / "site" / "index.html").read_text()
+
+
+def test_daily_headline_falls_back_to_logged_model(env):
+    from goldpred.readme import MARK_END, MARK_START
+
+    tmp, args = env
+    cfg = tmp / "config.yaml"
+    cfg.write_text(CONFIG.replace("ridge, lgbm]", "ridge]"))
+    (tmp / "README.md").write_text(f"{MARK_START}\nx\n{MARK_END}\n")
+    assert run(args, "train").exit_code == 0
+    assert run(args, "daily").exit_code == 0
+    assert "lgbm" not in set(read_log(tmp / "d" / "forecasts.csv")["model"])
+    cfg.write_text(CONFIG)  # lgbm is configured now, but has no logged rows
+    (tmp / "reports").mkdir()
+    (tmp / "reports" / "results.json").write_text(_results("lgbm"))
+    r = run(args, "daily")
+    assert r.exit_code == 0, r.output
+    readme = (tmp / "README.md").read_text()
+    assert "Model: ridge" in readme
+    assert "No forecast yet" not in readme
+    assert "Model: ridge" in (tmp / "site" / "index.html").read_text()

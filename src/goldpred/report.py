@@ -2,6 +2,7 @@
 
 import json
 import math
+from collections.abc import Collection
 from pathlib import Path
 
 import pandas as pd
@@ -323,8 +324,16 @@ def headline_caveat(results: dict | None, model: str) -> str:
     return ""
 
 
-def headline_model(cfg: Config, results: dict | None) -> str:
+def headline_model(
+    cfg: Config, results: dict | None, logged: Collection[str] | None = None
+) -> str:
+    """The backtest champion if it is configured and (when ``logged`` is given)
+    has forecast rows in the log; otherwise the configured headline model."""
     champ = (results or {}).get("champion")
-    if champ and champ.get("model") in cfg.models:
+    if (
+        champ
+        and champ.get("model") in cfg.models
+        and (logged is None or champ["model"] in logged)
+    ):
         return champ["model"]
     return cfg.headline_model

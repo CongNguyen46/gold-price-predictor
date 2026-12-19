@@ -17,6 +17,7 @@ SCORE_COLUMNS = [
 SUMMARY_COLUMNS = ["model", "n", "mae", "rmse", "mape", "mae_ratio_vs_naive", "hit_rate"]
 
 _NAIVE = "naive"
+MIN_SCORED_DAYS = 20
 
 
 def _empty_scores() -> pd.DataFrame:
@@ -80,7 +81,10 @@ def score_forecasts(log: pd.DataFrame, prices: pd.DataFrame) -> pd.DataFrame:
 
 
 def summarise_scores(scores: pd.DataFrame) -> pd.DataFrame:
-    """Per-model metrics, sorted by MAE.
+    """Per-model metrics, ordered by MAE ratio vs naive (lower is better).
+
+    Models with fewer than ``MIN_SCORED_DAYS`` scored days, then models with no
+    ratio, are listed last; ties break on model name.
 
     ``mape`` is the mean of ``pct_error`` times 100 (percent). ``mae_ratio_vs_naive``
     is model MAE / naive MAE over the as_of_dates scored for both (NaN if the naive
@@ -110,8 +114,15 @@ def summarise_scores(scores: pd.DataFrame) -> pd.DataFrame:
                 "hit_rate": hits.mean() if len(hits) else np.nan,
             }
         )
-    return (
-        pd.DataFrame(rows, columns=SUMMARY_COLUMNS)
-        .sort_values("mae")
-        .reset_index(drop=True)
+    out = pd.DataFrame(rows, columns=SUMMARY_COLUMNS)
+    ratio = out["mae_ratio_vs_naive"]
+    key = pd.DataFrame(
+        {
+            "short": out["n"] < MIN_SCORED_DAYS,
+            "no_ratio": ratio.isna(),
+            "ratio": ratio.fillna(0.0),
+            "model": out["model"],
+        }
     )
+    order = key.sort_values(["short", "no_ratio", "ratio", "model"]).index
+    return out.loc[order].reset_index(drop=True)

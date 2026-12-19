@@ -385,6 +385,14 @@ def test_headline_model():
     assert headline_model(cfg, {"champion": {"model": "zzz"}}) == "ridge"
 
 
+def test_headline_model_falls_back_when_champion_not_logged():
+    cfg = _cfg(models=("naive", "ridge", "lgbm", "lstm"), headline="ridge")
+    res = {"champion": {"model": "lstm"}}
+    assert headline_model(cfg, res, logged={"naive", "ridge", "lgbm"}) == "ridge"
+    assert headline_model(cfg, res, logged={"ridge", "lstm"}) == "lstm"
+    assert headline_model(cfg, res) == "lstm"  # logged=None keeps old behaviour
+
+
 def test_headline_caveat():
     assert CAVEAT == (
         'Backtest: this model doesn\'t beat the naive "tomorrow = today" forecast; '

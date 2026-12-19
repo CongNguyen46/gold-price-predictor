@@ -1,3 +1,4 @@
+import dataclasses
 import itertools
 from typing import ClassVar
 
@@ -12,6 +13,7 @@ from goldpred.features import build_features
 from goldpred.metrics import PRED_COLUMNS
 from goldpred.models import REGISTRY
 from goldpred.models.base import Model
+from goldpred.models.lstm import LstmModel
 
 CFG = Config(
     gold_ticker="GC=F",
@@ -152,3 +154,20 @@ def test_deterministic(features):
 
 def test_default_registry_has_models():
     assert set(CFG.models) <= set(REGISTRY)
+
+
+def test_walk_forward_with_tiny_lstm(features):
+    class Tiny(LstmModel):
+        def __init__(self, **kw):
+            super().__init__(
+                **{**kw, "window": 5, "hidden": 4, "max_epochs": 2, "patience": 1, "batch_size": 32}
+            )
+
+    registry = {"naive": REGISTRY["naive"], "lstm": Tiny}
+    cfg = dataclasses.replace(CFG, models=["naive", "lstm"])
+    p = walk_forward(features, cfg, registry)
+    n = len(_test_dates(features))
+    counts = p.groupby("model").size().to_dict()
+    assert counts == {"naive": n, "lstm": n}
+    assert np.isfinite(p["pred_return"]).all()
+    pd.testing.assert_frame_equal(p, walk_forward(features, cfg, registry))

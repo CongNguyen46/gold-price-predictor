@@ -145,7 +145,9 @@ def _score(
     return log, scores, summarise_scores(scores)
 
 
-def _with_champion(cfg: Config, reports_dir: Path) -> tuple[Config, dict | None]:
+def _with_champion(
+    cfg: Config, reports_dir: Path, log: pd.DataFrame
+) -> tuple[Config, dict | None]:
     """Config whose headline model is the backtest champion, plus the results.
 
     A missing results file means "no champion yet"; a malformed one warns and
@@ -157,7 +159,12 @@ def _with_champion(cfg: Config, reports_dir: Path) -> tuple[Config, dict | None]
     except ValueError as exc:
         typer.echo(f"warning: ignoring {path}: {exc}", err=True)
         results = None
-    return dataclasses.replace(cfg, headline_model=headline_model(cfg, results)), results
+    return (
+        dataclasses.replace(
+            cfg, headline_model=headline_model(cfg, results, set(log["model"]))
+        ),
+        results,
+    )
 
 
 def _site(cfg, prices, log, scores, summary, site_dir: Path, backtest=None) -> None:
@@ -302,7 +309,7 @@ def build_site_cmd(
         prices = _prices(cfg, existing)
         verify_chain(existing)
         scores = score_forecasts(existing, prices)
-        cfg, results = _with_champion(cfg, reports_dir)
+        cfg, results = _with_champion(cfg, reports_dir, existing)
         _site(
             cfg, prices, existing, scores, summarise_scores(scores), site_dir, results
         )
@@ -331,7 +338,7 @@ def daily(
         verify_chain(existing)
         _forecast_if_new(cfg, prices, existing, log, models_dir)
         current, scored, summary = _score(cfg, prices, log, scores)
-        cfg, results = _with_champion(cfg, reports_dir)
+        cfg, results = _with_champion(cfg, reports_dir, current)
         _site(cfg, prices, current, scored, summary, site_dir, results)
         _readme(cfg, prices, current, summary, readme, chart, results)
     except _EXPECTED_ERRORS as exc:
