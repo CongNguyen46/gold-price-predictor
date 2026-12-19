@@ -553,10 +553,23 @@ def test_backtest_chart_plots_on_target_dates():
     assert x == ["2026-12-02", "2026-12-03"] and y == [12.0, 22.0]
 
 
-def test_live_chart_uses_date_only_ticks():
-    from goldpred.charts import live_chart
+def test_live_chart_ticks_are_date_only_and_thin_with_span():
+    from goldpred.charts import live_figure
 
-    scores = _scores([("2026-12-16", "naive", 1.0), ("2026-12-16", "ridge", 2.0),
-                      ("2026-12-17", "naive", 1.0), ("2026-12-17", "ridge", 1.0)])
-    html = live_chart(scores)
-    assert '"tickformat":"%d %b"' in html and '"dtick":86400000' in html
+    day = 86_400_000
+    short = _scores(
+        [("2026-12-16", "naive", 1.0), ("2026-12-16", "ridge", 2.0),
+         ("2026-12-17", "naive", 1.0), ("2026-12-17", "ridge", 1.0)]
+    )
+    dates = pd.bdate_range("2026-01-01", periods=200)
+    rows = [(d, m, 1.0 + (m == "ridge")) for d in dates for m in ("naive", "ridge")]
+    long = _scores(rows)
+    s_axis = live_figure(short).layout.xaxis
+    l_axis = live_figure(long).layout.xaxis
+    assert s_axis.dtick == day and s_axis.tickformat == "%d %b"
+    assert l_axis.dtick != day and l_axis.dtick == "M1"
+    for axis in (s_axis, l_axis):
+        assert "%H" not in axis.tickformat and "%M" not in axis.tickformat
+    mid = _scores([(d, m, 1.0) for d in dates[:40] for m in ("naive", "ridge")])
+    assert live_figure(mid).layout.xaxis.dtick == 7 * day
+    assert live_figure(_scores([("2026-12-16", "naive", 1.0)])) is None

@@ -105,3 +105,16 @@ def test_metrics_table_sorted_by_mae_then_name():
         rows.append((d, "c", 100.0, 0.01, 0.01))  # best
     out = metrics_table(_preds(rows))
     assert list(out["model"]) == ["c", "a", "b", "naive"]
+
+
+def test_with_target_dates_uses_next_distinct_date_and_drops_last():
+    import pandas as pd
+
+    from goldpred.metrics import with_target_dates
+
+    d = pd.to_datetime(["2026-12-01", "2026-12-02", "2026-12-04"])
+    preds = pd.DataFrame({"date": list(d) * 2, "model": ["a"] * 3 + ["b"] * 3})
+    out = with_target_dates(preds)
+    assert len(out) == 4
+    assert list(out["target"].drop_duplicates()) == list(d[1:])
+    assert out["date"].max() == d[1]

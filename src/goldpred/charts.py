@@ -9,6 +9,7 @@ import re
 import pandas as pd
 import plotly.graph_objects as go
 
+from goldpred.metrics import with_target_dates
 from goldpred.score import live_ratio_series
 
 BACKTEST_YEARS = 2
@@ -31,11 +32,20 @@ def figure_html(fig: go.Figure) -> str:
     return fig.to_html(full_html=False, include_plotlyjs=False, config=_CONFIG)
 
 
-def live_chart(scores: pd.DataFrame) -> str:
-    """Cumulative MAE ratio vs naive per model; empty when there is nothing to draw."""
+def _date_ticks(days: pd.Series) -> dict:
+    """Date-only tick spacing that stays readable as the record grows."""
+    span = (days.max() - days.min()).days
+    if span <= 14:
+        return {"dtick": 86_400_000, "tickformat": "%d %b"}
+    if span <= 120:
+        return {"dtick": 7 * 86_400_000, "tickformat": "%d %b"}
+    return {"dtick": "M1", "tickformat": "%b %Y"}
+
+
+def live_figure(scores: pd.DataFrame) -> go.Figure | None:
     series = live_ratio_series(scores)
     if series.empty:
-        return ""
+        return None
     fig = go.Figure()
     for model, g in series.groupby("model", sort=True):
         fig.add_scatter(
@@ -58,24 +68,27 @@ def live_chart(scores: pd.DataFrame) -> str:
         xaxis={
             "title": "forecast made on",
             "type": "date",
-            "tickformat": "%d %b",
-            "dtick": 86400000,
+            **_date_ticks(series["as_of_date"]),
         },
         legend={"orientation": "h", "y": -0.3},
     )
-    return figure_html(fig)
+    return fig
+
+
+def live_chart(scores: pd.DataFrame) -> str:
+    """Cumulative MAE ratio vs naive per model; empty when there is nothing to draw."""
+    fig = live_figure(scores)
+    return "" if fig is None else figure_html(fig)
 
 
 def backtest_chart(
     preds: pd.DataFrame, start: str | None = None, champion: str | None = None
 ) -> str:
     """Actual vs predicted over the recent period, with a model dropdown."""
-    from goldpred.v1compare import _with_targets  # v1compare imports the site
-
     if preds.empty:
         return ""
     # `date` is the as-of date; each row forecasts the next trading day.
-    preds = _with_targets(preds)
+    preds = with_target_dates(preds)
     if preds.empty:
         return ""
     cutoff = (

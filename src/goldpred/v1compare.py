@@ -7,7 +7,6 @@ then v2's walk-forward predictions are scored on the days they share with v1's
 test period.
 """
 
-import itertools
 import json
 from pathlib import Path
 
@@ -15,6 +14,7 @@ import numpy as np
 import pandas as pd
 from sklearn.linear_model import LinearRegression
 
+from goldpred.metrics import with_target_dates
 from goldpred.report import _clean
 
 V1_LINEAR_REPORTED = {"mae": 25.70, "rmse": 34.47, "mape": 0.85}
@@ -68,23 +68,10 @@ def _iso(ts) -> str:
     return pd.Timestamp(ts).date().isoformat()
 
 
-def _with_targets(preds: pd.DataFrame) -> pd.DataFrame:
-    """Add `target`: the trading day each row forecasts.
-
-    `date` in the backtest predictions is the as-of date; the row forecasts the
-    next trading day, which is the next distinct date in the file. The last
-    date has no known successor, so its rows are dropped.
-    """
-    dates = pd.Series(sorted(preds["date"].unique()))
-    nxt = dict(itertools.pairwise(dates))
-    out = preds.assign(target=preds["date"].map(nxt))
-    return out[out["target"].notna()]
-
-
 def _v2_rows(preds: pd.DataFrame | None, test_dates: pd.DatetimeIndex) -> list[dict]:
     if preds is None or preds.empty:
         return []
-    p = _with_targets(preds)
+    p = with_target_dates(preds)
     p = p[p["target"].isin(test_dates)]
     by_model = {m: g.set_index("target") for m, g in p.groupby("model")}
     naive = by_model.get("naive")
