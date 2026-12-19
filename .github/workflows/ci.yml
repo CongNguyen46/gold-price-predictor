@@ -20,3 +20,4 @@ jobs:
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run pytest -v
+      - run: uv run --frozen --group notebook jupyter execute notebooks/01_story.ipynb
