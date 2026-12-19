@@ -394,6 +394,9 @@ def test_live_chart_present_only_with_scores(
     html = _build(tmp_path, prices, log, cfg, scores, empty_summary)
     assert 'id="live-chart"' in html
     assert "naive" in html[html.index('id="live-chart"') :]
+    assert "lower error than naive so far" in html
+    assert "With 1 scored day this says nothing about skill yet." in html
+    assert "a model beat naive" not in html
 
 
 def _preds():
@@ -551,6 +554,20 @@ def test_backtest_chart_plots_on_target_dates():
     assert x == ["2026-12-02", "2026-12-03"] and y == [10.0, 20.0]
     x, y = _trace_xy(html, "ridge")
     assert x == ["2026-12-02", "2026-12-03"] and y == [12.0, 22.0]
+
+
+def test_backtest_chart_start_is_an_as_of_date():
+    from goldpred.charts import backtest_chart
+
+    d = pd.to_datetime(["2026-12-01", "2026-12-02", "2026-12-03"])
+    preds = pd.DataFrame(
+        {
+            "date": d, "model": ["naive"] * 3,
+            "actual_price": [10.0, 20.0, 30.0], "pred_price": [11.0, 21.0, 31.0],
+        }
+    )
+    x, _ = _trace_xy(backtest_chart(preds, start="2026-12-02"), "Actual")
+    assert x == ["2026-12-03"]  # only the as-of 12-02 row (target 12-03)
 
 
 def test_live_chart_ticks_are_date_only_and_thin_with_span():

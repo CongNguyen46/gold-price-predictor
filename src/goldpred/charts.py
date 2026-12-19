@@ -91,12 +91,13 @@ def backtest_chart(
     preds = with_target_dates(preds)
     if preds.empty:
         return ""
+    # `start` is an as-of date (as in the backtest table), so filter on `date`.
     cutoff = (
         pd.Timestamp(start)
         if start
-        else preds["target"].max() - pd.DateOffset(years=BACKTEST_YEARS)
+        else preds["date"].max() - pd.DateOffset(years=BACKTEST_YEARS)
     )
-    recent = preds[preds["target"] >= cutoff].sort_values("target")
+    recent = preds[preds["date"] >= cutoff].sort_values("target")
     if recent.empty:
         return ""
     models = sorted(recent["model"].unique())

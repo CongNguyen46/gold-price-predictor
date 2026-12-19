@@ -10,8 +10,8 @@ Not financial advice.
 ## In short
 
 - Every forecast is logged before its outcome is known, in a hash-chained log, then scored against the real close (see the live track record below).
-- A walk-forward backtest from 2020 (1752 test days) compares every model with naive using Diebold-Mariano tests.
-- No eligible model significantly beats naive. The best, lstm, sits at 1.001× naive's MAE over the last 2 years.
+- A walk-forward backtest from 2020 compares every model with naive using Diebold-Mariano tests.
+- In the walk-forward backtest no candidate model beats the naive forecast with statistical significance; the drift baseline (average past return) does over the full period, by a tiny margin. See the Backtest section for the current figures.
 - v1's 0.855% MAPE was 1.7% worse than the naive forecast on v1's own split (MAE 25.70 vs 25.28).
 
 ## Latest forecast

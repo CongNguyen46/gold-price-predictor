@@ -13,8 +13,15 @@ from markupsafe import Markup, escape
 
 from goldpred.charts import backtest_chart, figure_html, live_chart, plotly_script_tag
 from goldpred.config import Config
+from goldpred.score import live_ratio_series
 
 CHART_MONTHS = 6
+
+
+def _live_n(scores: pd.DataFrame) -> int:
+    """The most scored days any model has in the live ratio series."""
+    series = live_ratio_series(scores)
+    return int(series["n"].max()) if not series.empty else 0
 
 
 def _fmt(value, spec: str = ".2f", scale: float = 1.0) -> str:
@@ -125,6 +132,7 @@ def build_site(
         last_close_label=closes.index[-1].strftime("%a %d %b"),
         plotly_tag=Markup(plotly_script_tag()),
         live_chart_html=live_chart(scores),
+        live_n=_live_n(scores),
         backtest_chart_html=backtest_html,
         v1=section_view(v1) if v1 is not None else None,
         latest_as_of=headline["as_of"] if headline else "",

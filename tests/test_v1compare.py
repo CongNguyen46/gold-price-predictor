@@ -207,9 +207,15 @@ def test_price_revision_sentence():
 def test_price_revision_on_real_backtest_file():
     path = Path(__file__).parent.parent / "reports" / "backtest" / "predictions.csv"
     preds = pd.read_csv(path, parse_dates=["date"])
-    rev = compare_v1(load_v1_close(V1_CSV), preds)["price_revision"]
-    assert rev["date"] == "2024-08-01"
-    assert rev["v2_close"] == pytest.approx(2480.80, abs=0.01)
+    close = load_v1_close(V1_CSV)
+    rev = compare_v1(close, preds)["price_revision"]
+    if rev is None:
+        pytest.skip("Yahoo's history currently matches v1's download")
+    row = preds[preds["date"] == pd.Timestamp(rev["date"])]
+    assert not row.empty
+    # The revised close is the committed naive last_close on that as-of date.
+    assert rev["v2_close"] == pytest.approx(row["last_close"].iloc[0])
+    assert rev["v2_close"] != pytest.approx(rev["v1_close"])
 
 
 def test_section_is_deterministic_and_worse_sentence(real_result):

@@ -165,8 +165,8 @@ def _champion_core(results: dict) -> str:
         return (
             f'No eligible model beats the naive "tomorrow = today" forecast over the '
             f"last {y} years of the backtest (naive and drift are baselines and can't "
-            f"be champion). The closest is **{m}** at {r}× naive's MAE. It leads the "
-            "dashboard anyway, but its forecasts should be read as no better than naive."
+            f"be champion). The closest is **{m}** at {r}× naive's MAE. Its "
+            "forecasts should be read as no better than naive."
         )
     pct = _fmt(abs(1 - ratio) * 100, ".1f")
     head = (

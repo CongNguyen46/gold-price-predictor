@@ -417,6 +417,18 @@ def test_backtest_skips_v1_when_csv_missing(env):
     assert "skipping v1" in r.output
 
 
+def test_backtest_v1_failure_warns_and_still_publishes(env):
+    tmp, args = env
+    _backtest_env(tmp)
+    bad = tmp / "bad.csv"
+    bad.write_text("garbage\n")
+    r = run([*args, "--v1-csv", str(bad), "--v1-dir", str(tmp / "v1out")], "backtest")
+    assert r.exit_code == 0, r.output
+    assert "warning: v1 comparison skipped:" in r.output
+    assert (tmp / "reports" / "results.json").exists()
+    assert "Filled in by the backtest workflow." not in (tmp / "README.md").read_text()
+
+
 def test_backtest_too_little_history_exits_1(env):
     tmp, args = env
     (tmp / "config.yaml").write_text(
@@ -561,6 +573,36 @@ def test_daily_survives_bad_predictions_and_v1_files(env):
     html = (tmp / "site" / "index.html").read_text()
     assert 'id="backtest-chart"' not in html
     assert 'id="v1-v2"' not in html
+
+
+def _good_preds_rows():
+    dates = pd.bdate_range("2025-01-01", periods=30)
+    return [
+        {"date": d, "model": m, "refit_date": d, "last_close": 2000.0,
+         "pred_return": 0.0, "actual_return": 0.0, "pred_price": 2000.0 + i,
+         "actual_price": 2001.0}
+        for m, i in [("naive", 0), ("ridge", 1)] for d in dates
+    ]
+
+
+def test_daily_survives_blank_model_cell(env):
+    tmp, args = env
+    (tmp / "reports").mkdir()
+    rows = _good_preds_rows()
+    rows[3]["model"] = None
+    pd.DataFrame(rows).to_csv(tmp / "reports" / "predictions.csv", index=False)
+    assert run(args, "train").exit_code == 0
+    r = run(args, "daily")
+    assert r.exit_code == 0, r.output
+
+
+def test_daily_survives_unreadable_v1_comparison(env):
+    tmp, args = env
+    (tmp / "reports" / "v1" / "comparison.json").mkdir(parents=True)
+    assert run(args, "train").exit_code == 0
+    r = run(args, "daily")
+    assert r.exit_code == 0, r.output
+    assert "warning: ignoring" in r.output and "comparison.json" in r.output
 
 
 def test_build_site_draws_charts_from_good_files(env):

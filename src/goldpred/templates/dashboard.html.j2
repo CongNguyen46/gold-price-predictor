@@ -58,7 +58,7 @@ footer a{color:#1a5fb4}
 <h2>Live track record</h2>
 {% if live_chart_html %}
 <div id="live-chart">
-<p class="muted">Running MAE ratio against naive for forecasts scored so far; below the dashed line a model beat naive.</p>
+<p class="muted">Running MAE ratio against naive for forecasts scored so far; below the dashed line a model has had lower error than naive so far. With {{ live_n }} scored {{ 'day' if live_n == 1 else 'days' }} this says nothing about skill yet.</p>
 {{ live_chart_html|safe }}
 </div>
 {% endif %}
@@ -149,7 +149,7 @@ footer a{color:#1a5fb4}
 <li>Six models run side by side: naive, drift, linear, ridge, LightGBM and an LSTM. Naive (&ldquo;tomorrow = today&rdquo;) is the bar to beat.</li>
 <li>Leakage rule: a forecast only uses data available at its as-of date, and all scaling and fitting stay inside the training window.</li>
 <li>Walk-forward setup: from 2020, refit on an expanding window every 21 trading days and predict the days until the next refit; each model is compared with naive using a Diebold-Mariano test.</li>
-<li>Every forecast goes into a hash-chained log and is scored once the real close arrives, so the live record cannot be rewritten.</li>
+<li>Every forecast goes into a hash-chained log and is scored once the real close arrives, so any later edit is detectable.</li>
 </ul>
 </section>
 

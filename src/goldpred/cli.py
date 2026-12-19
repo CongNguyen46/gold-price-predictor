@@ -196,6 +196,8 @@ def _backtest_preds(reports_dir: Path) -> pd.DataFrame | None:
         if missing:
             raise ValueError(f"missing columns: {', '.join(sorted(missing))}")
         preds["date"] = pd.to_datetime(preds["date"])
+        preds = preds.dropna(subset=["date", "model"])
+        preds["model"] = preds["model"].astype(str)
         for col in ("pred_price", "actual_price"):
             preds[col] = pd.to_numeric(preds[col])
     except (ValueError, OSError, pd.errors.ParserError) as exc:
@@ -211,7 +213,7 @@ def _v1_report(v1_dir: Path) -> dict | None:
         report = load_v1_report(path)
         if report is not None:
             section_view(report)  # fails now, not while the page is built
-    except (ValueError, KeyError, TypeError, IndexError) as exc:
+    except (ValueError, KeyError, TypeError, IndexError, OSError) as exc:
         typer.echo(f"warning: ignoring {path}: {exc!s}", err=True)
         return None
     return report
@@ -477,7 +479,11 @@ def backtest(
         write_report(results, preds, reports_dir)
         update_readme(readme, render_backtest_section(results), BT_START, BT_END)
         if v1_csv.exists():
-            _v1_compare(v1_csv, v1_dir, preds, readme)
+            try:
+                _v1_compare(v1_csv, v1_dir, preds, readme)
+            # v1 must never block the backtest publish
+            except (ValueError, KeyError, TypeError, IndexError, OSError) as exc:
+                typer.echo(f"warning: v1 comparison skipped: {exc}", err=True)
         else:
             typer.echo(f"No {v1_csv}; skipping v1 comparison.")
     except _EXPECTED_ERRORS as exc:

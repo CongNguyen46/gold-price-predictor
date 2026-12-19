@@ -211,8 +211,8 @@ def test_render_texts():
     assert (
         'No eligible model beats the naive "tomorrow = today" forecast over the last '
         "2 years of the backtest (naive and drift are baselines and can't be "
-        "champion). The closest is **ridge** at 1.050× naive's MAE. It leads the "
-        "dashboard anyway, but its forecasts should be read as no better than naive."
+        "champion). The closest is **ridge** at 1.050× naive's MAE. Its "
+        "forecasts should be read as no better than naive."
     ) in t
     t = render_backtest_section(_res(None))
     assert "No champion: no eligible model could be compared with naive." in t
