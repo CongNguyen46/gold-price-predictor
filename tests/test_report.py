@@ -211,8 +211,8 @@ def test_render_texts():
     assert (
         'No eligible model beats the naive "tomorrow = today" forecast over the last '
         "2 years of the backtest (naive and drift are baselines and can't be "
-        "champion). The closest is **ridge** at 1.050× naive's MAE. It leads the "
-        "dashboard anyway, but its forecasts should be read as no better than naive."
+        "champion). The closest is **ridge** at 1.050× naive's MAE. Its "
+        "forecasts should be read as no better than naive."
     ) in t
     t = render_backtest_section(_res(None))
     assert "No champion: no eligible model could be compared with naive." in t
@@ -383,6 +383,14 @@ def test_headline_model():
     assert headline_model(cfg, None) == "ridge"
     assert headline_model(cfg, {"champion": None}) == "ridge"
     assert headline_model(cfg, {"champion": {"model": "zzz"}}) == "ridge"
+
+
+def test_headline_model_falls_back_when_champion_not_logged():
+    cfg = _cfg(models=("naive", "ridge", "lgbm", "lstm"), headline="ridge")
+    res = {"champion": {"model": "lstm"}}
+    assert headline_model(cfg, res, logged={"naive", "ridge", "lgbm"}) == "ridge"
+    assert headline_model(cfg, res, logged={"ridge", "lstm"}) == "lstm"
+    assert headline_model(cfg, res) == "lstm"  # logged=None keeps old behaviour
 
 
 def test_headline_caveat():

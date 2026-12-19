@@ -33,6 +33,8 @@ from goldpred.forecast_log import (
 from goldpred.readme import (
     BT_END,
     BT_START,
+    V1_END,
+    V1_START,
     render_chart_svg,
     render_section,
     update_readme,
@@ -48,6 +50,14 @@ from goldpred.report import (
 from goldpred.score import score_forecasts, summarise_scores
 from goldpred.site import _headline, build_site
 from goldpred.train import current_git_sha, load_models, train_all
+from goldpred.v1compare import (
+    compare_v1,
+    load_v1_close,
+    load_v1_report,
+    render_v1_section,
+    section_view,
+    write_v1_report,
+)
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
 
@@ -69,6 +79,8 @@ ChartOpt = Annotated[Path, typer.Option("--chart", help="SVG chart for the READM
 ReportsOpt = Annotated[
     Path, typer.Option("--reports-dir", help="Backtest report directory.")
 ]
+V1CsvOpt = Annotated[Path, typer.Option("--v1-csv", help="v1's price CSV.")]
+V1DirOpt = Annotated[Path, typer.Option("--v1-dir", help="v1 comparison directory.")]
 SnapshotsOpt = Annotated[
     Path, typer.Option("--snapshots-dir", help="Price snapshot directory.")
 ]
@@ -86,6 +98,8 @@ DEFAULT_README = Path("README.md")
 DEFAULT_CHART = Path("docs/forecast-chart.svg")
 DEFAULT_REPORTS = Path("reports/backtest")
 DEFAULT_SNAPSHOTS = Path("data/snapshots")
+DEFAULT_V1_CSV = Path("data/v1/gold_price.csv")
+DEFAULT_V1_DIR = Path("reports/v1")
 
 _EXPECTED_ERRORS = (FetchError, ChainError, ValueError, FileNotFoundError)
 
@@ -145,7 +159,9 @@ def _score(
     return log, scores, summarise_scores(scores)
 
 
-def _with_champion(cfg: Config, reports_dir: Path) -> tuple[Config, dict | None]:
+def _with_champion(
+    cfg: Config, reports_dir: Path, log: pd.DataFrame
+) -> tuple[Config, dict | None]:
     """Config whose headline model is the backtest champion, plus the results.
 
     A missing results file means "no champion yet"; a malformed one warns and
@@ -157,12 +173,74 @@ def _with_champion(cfg: Config, reports_dir: Path) -> tuple[Config, dict | None]
     except ValueError as exc:
         typer.echo(f"warning: ignoring {path}: {exc}", err=True)
         results = None
-    return dataclasses.replace(cfg, headline_model=headline_model(cfg, results)), results
+    return (
+        dataclasses.replace(
+            cfg, headline_model=headline_model(cfg, results, set(log["model"]))
+        ),
+        results,
+    )
 
 
-def _site(cfg, prices, log, scores, summary, site_dir: Path, backtest=None) -> None:
+def _backtest_preds(reports_dir: Path) -> pd.DataFrame | None:
+    """The backtest's predictions for the site chart, or None.
+
+    A missing file is fine; an unreadable one warns and is ignored, so it can
+    never fail a daily run.
+    """
+    path = reports_dir / "predictions.csv"
+    if not path.exists():
+        return None
+    try:
+        preds = pd.read_csv(path)
+        missing = {"date", "model", "pred_price", "actual_price"} - set(preds.columns)
+        if missing:
+            raise ValueError(f"missing columns: {', '.join(sorted(missing))}")
+        preds["date"] = pd.to_datetime(preds["date"])
+        preds = preds.dropna(subset=["date", "model"])
+        preds["model"] = preds["model"].astype(str)
+        for col in ("pred_price", "actual_price"):
+            preds[col] = pd.to_numeric(preds[col])
+    except (ValueError, OSError, pd.errors.ParserError) as exc:
+        typer.echo(f"warning: ignoring {path}: {exc}", err=True)
+        return None
+    return preds
+
+
+def _v1_report(v1_dir: Path) -> dict | None:
+    """The v1 comparison for the site, or None (warning if it is malformed)."""
+    path = v1_dir / "comparison.json"
+    try:
+        report = load_v1_report(path)
+        if report is not None:
+            section_view(report)  # fails now, not while the page is built
+    except (ValueError, KeyError, TypeError, IndexError, OSError) as exc:
+        typer.echo(f"warning: ignoring {path}: {exc!s}", err=True)
+        return None
+    return report
+
+
+def _site(
+    cfg,
+    prices,
+    log,
+    scores,
+    summary,
+    site_dir: Path,
+    backtest=None,
+    preds=None,
+    v1=None,
+) -> None:
     out = build_site(
-        prices, log, scores, summary, cfg, site_dir, datetime.now(UTC), backtest
+        prices,
+        log,
+        scores,
+        summary,
+        cfg,
+        site_dir,
+        datetime.now(UTC),
+        backtest,
+        preds,
+        v1,
     )
     typer.echo(f"Site written to {out}")
 
@@ -294,6 +372,7 @@ def build_site_cmd(
     reports_dir: ReportsOpt = DEFAULT_REPORTS,
     snapshots_dir: SnapshotsOpt = DEFAULT_SNAPSHOTS,
     snapshot: SnapshotOpt = None,
+    v1_dir: V1DirOpt = DEFAULT_V1_DIR,
 ) -> None:
     """Fetch prices and render the static site."""
     try:
@@ -302,9 +381,17 @@ def build_site_cmd(
         prices = _prices(cfg, existing)
         verify_chain(existing)
         scores = score_forecasts(existing, prices)
-        cfg, results = _with_champion(cfg, reports_dir)
+        cfg, results = _with_champion(cfg, reports_dir, existing)
         _site(
-            cfg, prices, existing, scores, summarise_scores(scores), site_dir, results
+            cfg,
+            prices,
+            existing,
+            scores,
+            summarise_scores(scores),
+            site_dir,
+            results,
+            _backtest_preds(reports_dir),
+            _v1_report(v1_dir),
         )
     except _EXPECTED_ERRORS as exc:
         raise _fail(exc) from exc
@@ -322,6 +409,7 @@ def daily(
     reports_dir: ReportsOpt = DEFAULT_REPORTS,
     snapshots_dir: SnapshotsOpt = DEFAULT_SNAPSHOTS,
     snapshot: SnapshotOpt = None,
+    v1_dir: V1DirOpt = DEFAULT_V1_DIR,
 ) -> None:
     """Fetch, forecast if there is a new trading day, score, rebuild the site and README."""
     try:
@@ -331,11 +419,31 @@ def daily(
         verify_chain(existing)
         _forecast_if_new(cfg, prices, existing, log, models_dir)
         current, scored, summary = _score(cfg, prices, log, scores)
-        cfg, results = _with_champion(cfg, reports_dir)
-        _site(cfg, prices, current, scored, summary, site_dir, results)
+        cfg, results = _with_champion(cfg, reports_dir, current)
+        _site(
+            cfg,
+            prices,
+            current,
+            scored,
+            summary,
+            site_dir,
+            results,
+            _backtest_preds(reports_dir),
+            _v1_report(v1_dir),
+        )
         _readme(cfg, prices, current, summary, readme, chart, results)
     except _EXPECTED_ERRORS as exc:
         raise _fail(exc) from exc
+
+
+def _v1_compare(
+    v1_csv: Path, v1_dir: Path, preds: pd.DataFrame | None, readme: Path
+) -> None:
+    """Re-run v1, write its report and refresh the README's v1 section."""
+    result = compare_v1(load_v1_close(v1_csv), preds)
+    write_v1_report(result, v1_dir)
+    update_readme(readme, render_v1_section(result), V1_START, V1_END)
+    typer.echo(f"v1 comparison written to {v1_dir}")
 
 
 @app.command()
@@ -350,6 +458,8 @@ def backtest(
     reports_dir: ReportsOpt = DEFAULT_REPORTS,
     snapshots_dir: SnapshotsOpt = DEFAULT_SNAPSHOTS,
     snapshot: SnapshotOpt = None,
+    v1_csv: V1CsvOpt = DEFAULT_V1_CSV,
+    v1_dir: V1DirOpt = DEFAULT_V1_DIR,
 ) -> None:
     """Walk-forward backtest from a price snapshot; write reports and README section."""
     try:
@@ -368,6 +478,14 @@ def backtest(
         )
         write_report(results, preds, reports_dir)
         update_readme(readme, render_backtest_section(results), BT_START, BT_END)
+        if v1_csv.exists():
+            try:
+                _v1_compare(v1_csv, v1_dir, preds, readme)
+            # v1 must never block the backtest publish
+            except (ValueError, KeyError, TypeError, IndexError, OSError) as exc:
+                typer.echo(f"warning: v1 comparison skipped: {exc}", err=True)
+        else:
+            typer.echo(f"No {v1_csv}; skipping v1 comparison.")
     except _EXPECTED_ERRORS as exc:
         raise _fail(exc) from exc
     champ = results["champion"]
@@ -381,6 +499,30 @@ def backtest(
         typer.echo(
             f"No champion: no eligible model could be compared. Reports in {reports_dir}"
         )
+
+
+@app.command("v1-compare")
+def v1_compare(
+    config: ConfigOpt = DEFAULT_CONFIG,
+    log: LogOpt = DEFAULT_LOG,
+    scores: ScoresOpt = DEFAULT_SCORES,
+    models_dir: ModelsOpt = DEFAULT_MODELS,
+    site_dir: SiteOpt = DEFAULT_SITE,
+    readme: ReadmeOpt = DEFAULT_README,
+    chart: ChartOpt = DEFAULT_CHART,
+    reports_dir: ReportsOpt = DEFAULT_REPORTS,
+    snapshots_dir: SnapshotsOpt = DEFAULT_SNAPSHOTS,
+    snapshot: SnapshotOpt = None,
+    v1_csv: V1CsvOpt = DEFAULT_V1_CSV,
+    v1_dir: V1DirOpt = DEFAULT_V1_DIR,
+) -> None:
+    """Re-run v1 on its own data and compare it with naive and the v2 backtest."""
+    try:
+        path = reports_dir / "predictions.csv"
+        preds = pd.read_csv(path, parse_dates=["date"]) if path.exists() else None
+        _v1_compare(v1_csv, v1_dir, preds, readme)
+    except _EXPECTED_ERRORS as exc:
+        raise _fail(exc) from exc
 
 
 if __name__ == "__main__":

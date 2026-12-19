@@ -47,6 +47,8 @@ def fake_downloader(n: int = 300):
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "DOWNLOADER", fake_downloader())
+    # Relative defaults (such as data/v1 and reports/v1) must not touch the repo.
+    monkeypatch.chdir(tmp_path)
     (tmp_path / "config.yaml").write_text(CONFIG)
     args = [
         "--config", str(tmp_path / "config.yaml"),
@@ -336,6 +338,97 @@ def test_backtest_snapshot_and_reproduce(env, monkeypatch):
     assert len(list((tmp / "snaps").glob("*.csv"))) == 1
 
 
+V1_README = (
+    "# x\n\n<!-- goldpred:v1:start -->\nold v1\n<!-- goldpred:v1:end -->\n"
+)
+
+
+def _v1_csv(tmp):
+    from test_v1compare import synthetic_close, write_v1_csv
+
+    close = synthetic_close(40)
+    path = tmp / "v1.csv"
+    write_v1_csv(path, close)
+    return close, path
+
+
+def test_v1_compare_command(env):
+    from test_v1compare import pred_rows, v1_test_dates
+
+    tmp, args = env
+    close, csv = _v1_csv(tmp)
+    (tmp / "reports").mkdir()
+    pred_rows("naive", close, v1_test_dates(close), 0.0).to_csv(
+        tmp / "reports" / "predictions.csv", index=False
+    )
+    (tmp / "README.md").write_text(V1_README)
+    v1_dir = tmp / "v1out"
+    r = run([*args, "--v1-csv", str(csv), "--v1-dir", str(v1_dir)], "v1-compare")
+    assert r.exit_code == 0, r.output
+    assert (v1_dir / "comparison.json").exists()
+    assert (v1_dir / "comparison.md").exists()
+    text = (tmp / "README.md").read_text()
+    assert "old v1" not in text
+    assert "MAE vs naive" in text
+    data = json.loads((v1_dir / "comparison.json").read_text())
+    assert data["v2_rows"][0]["model"] == "naive"
+
+
+def test_v1_compare_without_predictions(env):
+    tmp, args = env
+    _, csv = _v1_csv(tmp)
+    (tmp / "README.md").write_text(V1_README)
+    r = run([*args, "--v1-csv", str(csv), "--v1-dir", str(tmp / "v1out")], "v1-compare")
+    assert r.exit_code == 0, r.output
+    assert "The v2 rows appear after the next backtest run." in (tmp / "README.md").read_text()
+
+
+def test_v1_compare_missing_csv_exits_1(env):
+    tmp, args = env
+    r = run([*args, "--v1-csv", str(tmp / "nope.csv")], "v1-compare")
+    assert r.exit_code == 1
+
+
+def _backtest_env(tmp):
+    (tmp / "config.yaml").write_text(
+        CONFIG + 'backtest: {test_start: "2022-09-01", min_train_rows: 100}\n'
+    )
+    (tmp / "README.md").write_text(BT_README + V1_README)
+
+
+def test_backtest_writes_v1_comparison_when_csv_exists(env):
+    tmp, args = env
+    _backtest_env(tmp)
+    _, csv = _v1_csv(tmp)
+    v1_dir = tmp / "v1out"
+    r = run([*args, "--v1-csv", str(csv), "--v1-dir", str(v1_dir)], "backtest")
+    assert r.exit_code == 0, r.output
+    assert (v1_dir / "comparison.json").exists()
+    assert "MAE vs naive" in (tmp / "README.md").read_text()
+
+
+def test_backtest_skips_v1_when_csv_missing(env):
+    tmp, args = env
+    _backtest_env(tmp)
+    v1_dir = tmp / "v1out"
+    r = run([*args, "--v1-csv", str(tmp / "nope.csv"), "--v1-dir", str(v1_dir)], "backtest")
+    assert r.exit_code == 0, r.output
+    assert not (v1_dir / "comparison.json").exists()
+    assert "skipping v1" in r.output
+
+
+def test_backtest_v1_failure_warns_and_still_publishes(env):
+    tmp, args = env
+    _backtest_env(tmp)
+    bad = tmp / "bad.csv"
+    bad.write_text("garbage\n")
+    r = run([*args, "--v1-csv", str(bad), "--v1-dir", str(tmp / "v1out")], "backtest")
+    assert r.exit_code == 0, r.output
+    assert "warning: v1 comparison skipped:" in r.output
+    assert (tmp / "reports" / "results.json").exists()
+    assert "Filled in by the backtest workflow." not in (tmp / "README.md").read_text()
+
+
 def test_backtest_too_little_history_exits_1(env):
     tmp, args = env
     (tmp / "config.yaml").write_text(
@@ -394,7 +487,7 @@ def _site_text(tmp):
 def test_daily_headline_follows_champion(env):
     tmp, r = _daily_with_results(env, _results("lgbm"))
     assert r.exit_code == 0, r.output
-    assert "Model: lgbm" in (tmp / "site" / "index.html").read_text()
+    assert "model: lgbm" in (tmp / "site" / "index.html").read_text()
     assert "lgbm" in (tmp / "README.md").read_text()
     assert "<h2>Backtest</h2>" in (tmp / "site" / "index.html").read_text()
     assert CAVEAT in (tmp / "README.md").read_text()
@@ -404,7 +497,7 @@ def test_daily_headline_follows_champion(env):
 def test_daily_no_caveat_when_champion_beats_naive(env):
     tmp, r = _daily_with_results(env, _results("lgbm", beats=True))
     assert r.exit_code == 0, r.output
-    assert "Model: lgbm" in (tmp / "site" / "index.html").read_text()
+    assert "model: lgbm" in (tmp / "site" / "index.html").read_text()
     assert CAVEAT not in (tmp / "README.md").read_text()
     assert CAVEAT not in _site_text(tmp)
 
@@ -412,7 +505,7 @@ def test_daily_no_caveat_when_champion_beats_naive(env):
 def test_daily_champion_not_in_models_falls_back(env):
     tmp, r = _daily_with_results(env, _results("zzz"))
     assert r.exit_code == 0, r.output
-    assert "Model: ridge" in (tmp / "site" / "index.html").read_text()
+    assert "model: ridge" in (tmp / "site" / "index.html").read_text()
     assert "zzz" not in (tmp / "README.md").read_text()
     assert CAVEAT not in (tmp / "README.md").read_text()
     assert CAVEAT not in _site_text(tmp)
@@ -442,5 +535,95 @@ def test_daily_garbled_results_warns_and_falls_back(env, text):
     assert r.exit_code == 0, r.output
     assert "warning: ignoring" in r.output
     assert len(read_log(tmp / "d" / "forecasts.csv")) == 5
-    assert "Model: ridge" in (tmp / "site" / "index.html").read_text()
+    assert "model: ridge" in (tmp / "site" / "index.html").read_text()
     assert "<h2>Backtest</h2>" not in (tmp / "site" / "index.html").read_text()
+
+
+def test_daily_headline_falls_back_to_logged_model(env):
+    from goldpred.readme import MARK_END, MARK_START
+
+    tmp, args = env
+    cfg = tmp / "config.yaml"
+    cfg.write_text(CONFIG.replace("ridge, lgbm]", "ridge]"))
+    (tmp / "README.md").write_text(f"{MARK_START}\nx\n{MARK_END}\n")
+    assert run(args, "train").exit_code == 0
+    assert run(args, "daily").exit_code == 0
+    assert "lgbm" not in set(read_log(tmp / "d" / "forecasts.csv")["model"])
+    cfg.write_text(CONFIG)  # lgbm is configured now, but has no logged rows
+    (tmp / "reports").mkdir()
+    (tmp / "reports" / "results.json").write_text(_results("lgbm"))
+    r = run(args, "daily")
+    assert r.exit_code == 0, r.output
+    readme = (tmp / "README.md").read_text()
+    assert "Model: ridge" in readme
+    assert "No forecast yet" not in readme
+    assert "model: ridge" in (tmp / "site" / "index.html").read_text()
+
+
+def test_daily_survives_bad_predictions_and_v1_files(env):
+    tmp, args = env
+    (tmp / "reports" / "v1").mkdir(parents=True)
+    (tmp / "reports" / "predictions.csv").write_text("garbage\n")
+    (tmp / "reports" / "v1" / "comparison.json").write_text("{")
+    assert run(args, "train").exit_code == 0
+    r = run(args, "daily")
+    assert r.exit_code == 0, r.output
+    assert r.output.count("warning: ignoring") == 2
+    assert "predictions.csv" in r.output and "comparison.json" in r.output
+    html = (tmp / "site" / "index.html").read_text()
+    assert 'id="backtest-chart"' not in html
+    assert 'id="v1-v2"' not in html
+
+
+def _good_preds_rows():
+    dates = pd.bdate_range("2025-01-01", periods=30)
+    return [
+        {"date": d, "model": m, "refit_date": d, "last_close": 2000.0,
+         "pred_return": 0.0, "actual_return": 0.0, "pred_price": 2000.0 + i,
+         "actual_price": 2001.0}
+        for m, i in [("naive", 0), ("ridge", 1)] for d in dates
+    ]
+
+
+def test_daily_survives_blank_model_cell(env):
+    tmp, args = env
+    (tmp / "reports").mkdir()
+    rows = _good_preds_rows()
+    rows[3]["model"] = None
+    pd.DataFrame(rows).to_csv(tmp / "reports" / "predictions.csv", index=False)
+    assert run(args, "train").exit_code == 0
+    r = run(args, "daily")
+    assert r.exit_code == 0, r.output
+
+
+def test_daily_survives_unreadable_v1_comparison(env):
+    tmp, args = env
+    (tmp / "reports" / "v1" / "comparison.json").mkdir(parents=True)
+    assert run(args, "train").exit_code == 0
+    r = run(args, "daily")
+    assert r.exit_code == 0, r.output
+    assert "warning: ignoring" in r.output and "comparison.json" in r.output
+
+
+def test_build_site_draws_charts_from_good_files(env):
+    from goldpred.v1compare import compare_v1, write_v1_report
+
+    tmp, args = env
+    (tmp / "reports").mkdir()
+    dates = pd.bdate_range("2025-01-01", periods=30)
+    rows = [
+        {"date": d, "model": m, "refit_date": d, "last_close": 2000.0,
+         "pred_return": 0.0, "actual_return": 0.0, "pred_price": 2000.0 + i,
+         "actual_price": 2001.0}
+        for m, i in [("naive", 0), ("ridge", 1)] for d in dates
+    ]
+    pd.DataFrame(rows).to_csv(tmp / "reports" / "predictions.csv", index=False)
+    close = make_prices(300)["close"]
+    close.index = pd.bdate_range("2024-01-01", periods=300)
+    write_v1_report(compare_v1(close, None), tmp / "reports" / "v1")
+    assert run(args, "train").exit_code == 0
+    r = run(args + ["--v1-dir", str(tmp / "reports" / "v1")], "build-site")
+    assert r.exit_code == 0, r.output
+    assert "warning" not in r.output
+    html = (tmp / "site" / "index.html").read_text()
+    assert 'id="backtest-chart"' in html and 'id="v1-v2"' in html

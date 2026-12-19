@@ -25,6 +25,8 @@ jobs:
       - uses: astral-sh/setup-uv@v7
         with:
           python-version: "3.12"
+          enable-cache: true
+          prune-cache: false
       - run: uv sync --frozen
 
       - name: Run backtest
@@ -41,7 +43,7 @@ jobs:
               *) git rm -q --ignore-unmatch -- "$f" ;;
             esac
           done
-          paths="data/snapshots reports/backtest README.md"
+          paths="data/snapshots reports/backtest reports/v1 README.md"
           if [ -z "$(git status --porcelain $paths)" ]; then
             echo "No changes in $paths"
             exit 0

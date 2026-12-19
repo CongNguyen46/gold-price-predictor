@@ -1,5 +1,7 @@
 """Backtest metrics on the price scale, plus a Diebold-Mariano test against naive."""
 
+import itertools
+
 import numpy as np
 import pandas as pd
 from scipy import stats
@@ -101,3 +103,16 @@ def metrics_table(preds: pd.DataFrame) -> pd.DataFrame:
         .sort_values(["mae", "model"])
         .reset_index(drop=True)
     )
+
+
+def with_target_dates(preds: pd.DataFrame) -> pd.DataFrame:
+    """Add `target`: the trading day each backtest row forecasts.
+
+    `date` in the backtest predictions is the as-of date; the row forecasts the
+    next trading day, which is the next distinct date in the file. The last
+    date has no known successor, so its rows are dropped.
+    """
+    dates = sorted(preds["date"].unique())
+    nxt = dict(itertools.pairwise(dates))
+    out = preds.assign(target=preds["date"].map(nxt))
+    return out[out["target"].notna()]

@@ -7,6 +7,7 @@ from goldpred.forecast_log import LOG_COLUMNS
 from goldpred.score import (
     SCORE_COLUMNS,
     SUMMARY_COLUMNS,
+    live_ratio_series,
     score_forecasts,
     summarise_scores,
 )
@@ -105,3 +106,77 @@ def test_metrics_match_hand_computed():
     assert s.loc["naive", "mae"] == pytest.approx(2.5)
     assert s.loc["ridge", "mae_ratio_vs_naive"] == pytest.approx(0.8)
     assert list(summarise_scores(scores)["model"]) == ["ridge", "naive"]
+
+
+def _dates(n):
+    days = pd.bdate_range("2026-01-05", periods=n + 1)
+    return [(days[i].date().isoformat(), days[i + 1].date().isoformat()) for i in range(n)]
+
+
+def _rows(model, dates, err):
+    """Forecasts off by ``err`` against flat prices of 100."""
+    return [(a, t, model, "0.01", str(100.0 + err), "100.0") for a, t in dates]
+
+
+def _flat_prices(dates):
+    days = sorted({d for pair in dates for d in pair})
+    return _prices({d: 100.0 for d in days})
+
+
+def test_summary_lists_short_records_last():
+    dates = _dates(25)
+    rows = (
+        _rows("naive", dates, 5.0)
+        + _rows("ridge", dates, 4.0)
+        + _rows("fresh", dates[-2:], 0.1)
+    )
+    s = summarise_scores(score_forecasts(_log(rows), _flat_prices(dates)))
+    assert list(s["model"]) == ["ridge", "naive", "fresh"]
+    assert s.set_index("model").loc["fresh", "mae"] < 1.0  # smallest MAE, still last
+
+
+def test_summary_orders_by_ratio_not_mae():
+    dates = _dates(30)
+    rows = (
+        _rows("naive", dates[:25], 5.0)
+        + _rows("b", dates, 4.0)  # ratio 0.8, MAE 4.0
+        # a: ratio 0.9 on the dates naive has, plus 5 exact days naive lacks
+        + _rows("a", dates[:25], 4.5)
+        + _rows("a", dates[25:], 0.0)
+    )
+    s = summarise_scores(score_forecasts(_log(rows), _flat_prices(dates)))
+    t = s.set_index("model")
+    assert t.loc["a", "mae"] < t.loc["b", "mae"]
+    assert list(s["model"]) == ["b", "a", "naive"]
+
+
+def _scores_frame(rows):
+    df = pd.DataFrame(rows, columns=["as_of_date", "model", "abs_error"])
+    df["as_of_date"] = pd.to_datetime(df["as_of_date"])
+    return df
+
+
+def test_live_ratio_series():
+    scores = _scores_frame(
+        [
+            ("2026-12-01", "naive", 1.0),
+            ("2026-12-02", "naive", 1.0),
+            ("2026-12-01", "ridge", 2.0),
+            ("2026-12-02", "ridge", 0.0),
+            ("2026-12-03", "ridge", 9.0),  # naive has not scored this day
+        ]
+    )
+    out = live_ratio_series(scores)
+    assert list(out.columns) == ["as_of_date", "model", "n", "ratio"]
+    assert list(out["model"]) == ["ridge", "ridge"]
+    assert list(out["ratio"]) == [2.0, 1.0]
+    assert list(out["n"]) == [1, 2]
+    assert list(out["as_of_date"]) == list(pd.to_datetime(["2026-12-01", "2026-12-02"]))
+
+
+def test_live_ratio_series_without_naive_is_empty():
+    scores = _scores_frame([("2026-12-01", "ridge", 2.0)])
+    for frame in (scores, pd.DataFrame(columns=SCORE_COLUMNS)):
+        out = live_ratio_series(frame)
+        assert out.empty
+        assert list(out.columns) == ["as_of_date", "model", "n", "ratio"]

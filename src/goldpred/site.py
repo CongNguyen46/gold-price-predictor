@@ -11,9 +11,17 @@ import plotly.graph_objects as go
 from jinja2 import Environment, PackageLoader
 from markupsafe import Markup, escape
 
+from goldpred.charts import backtest_chart, figure_html, live_chart, plotly_script_tag
 from goldpred.config import Config
+from goldpred.score import live_ratio_series
 
 CHART_MONTHS = 6
+
+
+def _live_n(scores: pd.DataFrame) -> int:
+    """The most scored days any model has in the live ratio series."""
+    series = live_ratio_series(scores)
+    return int(series["n"].max()) if not series.empty else 0
 
 
 def _fmt(value, spec: str = ".2f", scale: float = 1.0) -> str:
@@ -32,6 +40,12 @@ def _md_bold(text: str) -> Markup:
     return Markup(re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", str(escape(text))))
 
 
+def _arrow(pct: float) -> str:
+    if pct > 0:
+        return "\u25b2"
+    return "\u25bc" if pct < 0 else "\u2013"
+
+
 def _headline(log: pd.DataFrame, model: str) -> dict | None:
     rows = log[log["model"] == model]
     if rows.empty:
@@ -46,6 +60,8 @@ def _headline(log: pd.DataFrame, model: str) -> dict | None:
         "pred_price": pred,
         "last_close": last,
         "pct_change": (pred / last - 1) * 100,
+        "arrow": _arrow(pred / last - 1),
+        "target_label": pd.Timestamp(latest["target_date"]).strftime("%a %d %b"),
     }
 
 
@@ -63,11 +79,12 @@ def _chart(prices: pd.DataFrame, headline: dict | None) -> str:
             marker={"size": 12, "symbol": "diamond"},
         )
     fig.update_layout(
-        margin={"l": 40, "r": 10, "t": 10, "b": 30},
+        margin={"l": 45, "r": 10, "t": 10, "b": 30},
         height=380,
         yaxis_title="USD / oz",
+        legend={"orientation": "h", "y": -0.15},
     )
-    return fig.to_html(full_html=False, include_plotlyjs="cdn")
+    return figure_html(fig)
 
 
 def build_site(
@@ -79,8 +96,12 @@ def build_site(
     out_dir: Path,
     built_utc: datetime,
     backtest: dict | None = None,
+    backtest_preds: pd.DataFrame | None = None,
+    v1: dict | None = None,
 ) -> Path:
-    from goldpred.report import backtest_view, headline_caveat  # report imports us
+    # report and v1compare import this module, so import them late
+    from goldpred.report import backtest_view, headline_caveat
+    from goldpred.v1compare import section_view
 
     headline = _headline(log, cfg.headline_model)
     repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
@@ -95,12 +116,25 @@ def build_site(
         for table in view["tables"]:
             table["title_html"] = _md_bold(table["title"])
             table["champion_html"] = _md_bold(table["champion_text"])
+    backtest_html = ""
+    if backtest_preds is not None:
+        champion = (backtest or {}).get("champion") or {}
+        recent = ((backtest or {}).get("periods") or {}).get("recent") or {}
+        backtest_html = backtest_chart(
+            backtest_preds, recent.get("start"), champion.get("model")
+        )
+    closes = prices["close"].dropna()
     html = env.get_template("dashboard.html.j2").render(
         headline=headline,
         headline_model=cfg.headline_model,
         caveat=headline_caveat(backtest, cfg.headline_model),
-        last_close=float(prices["close"].dropna().iloc[-1]),
-        last_close_date=prices["close"].dropna().index[-1].strftime("%Y-%m-%d"),
+        last_close=float(closes.iloc[-1]),
+        last_close_label=closes.index[-1].strftime("%a %d %b"),
+        plotly_tag=Markup(plotly_script_tag()),
+        live_chart_html=live_chart(scores),
+        live_n=_live_n(scores),
+        backtest_chart_html=backtest_html,
+        v1=section_view(v1) if v1 is not None else None,
         latest_as_of=headline["as_of"] if headline else "",
         chart_html=_chart(prices, headline),
         summary=summary.to_dict("records"),

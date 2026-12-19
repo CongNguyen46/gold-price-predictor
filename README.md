@@ -1,8 +1,18 @@
-# goldpred
+# Gold Price Predictor
 
-A gold price forecasting package: compares naive, drift, linear, ridge, LightGBM and LSTM models against honest baselines on daily gold futures data.
+[![ci](https://github.com/CongNguyen46/gold-price-predictor/actions/workflows/ci.yml/badge.svg)](https://github.com/CongNguyen46/gold-price-predictor/actions/workflows/ci.yml)
+[![daily](https://github.com/CongNguyen46/gold-price-predictor/actions/workflows/daily.yml/badge.svg)](https://github.com/CongNguyen46/gold-price-predictor/actions/workflows/daily.yml)
+
+A next-day gold price forecaster, built to be checked rather than believed. It compares naive, drift, linear, ridge, LightGBM and LSTM models against honest baselines on daily gold futures data. Live dashboard: https://congnguyen46.github.io/gold-price-predictor/
 
 Not financial advice.
+
+## In short
+
+- Every forecast is logged before its outcome is known, in a hash-chained log, then scored against the real close (see the live track record below).
+- A walk-forward backtest from 2020 compares every model with naive using Diebold-Mariano tests.
+- In the walk-forward backtest no candidate model beats the naive forecast with statistical significance; the drift baseline (average past return) does over the full period, by a tiny margin. See the Backtest section for the current figures.
+- v1's 0.855% MAPE was 1.7% worse than the naive forecast on v1's own split (MAE 25.70 vs 25.28).
 
 ## Latest forecast
 
@@ -58,6 +68,44 @@ No eligible model beats the naive "tomorrow = today" forecast over the last 2 ye
 | lgbm | 1752 | 24.08 | 40.53 | 0.89% | 52.7% | 1.018 | 0.049 (worse) |
 <!-- goldpred:backtest:end -->
 
+## v1 → v2
+
+This project began as a university assignment (v1: a linear regression and an LSTM on gold prices). Re-running v1 against a naive baseline showed that its headline number was not better than "tomorrow = today". The five problems, and how v2 fixes each:
+
+1. **No naive baseline.** v2 compares every model with naive and reports the MAE ratio.
+2. **Leakage.** v1 fit its scaler on the full series before the split. v2 fits scaling only inside each training window.
+3. **Non-stationary target.** v1 predicted the raw price, which gives the "lagged copy" plot. v2 predicts the next-day return and converts it back to a price.
+4. **Not reproducible.** v1 had unseeded runs, Colab paths and no tests. v2 has fixed seeds, tests, CI and one command per job.
+5. **One split only.** v2 uses a walk-forward backtest, refit on an expanding window.
+
+v1's LSTM reported an MAE of 45.6 (notebook) and 51.4 (report), which is 1.79× and 2.01× naive's MAE over its test days. Yahoo has also revised the GC=F history since v1 downloaded it, so dollar errors are not comparable across the two datasets; the table compares each model with naive on the same data.
+
+<!-- goldpred:v1:start -->
+v1 (the 2025 assignment) reported MAE $25.70 and MAPE 0.85% for linear regression on the last 5 closes. Re-run on v1's own data and split (test 2024-08-01 to 2025-09-19, 287 days):
+
+| Model | Days | MAE | RMSE | MAPE | MAE vs naive |
+|---|---:|---:|---:|---:|---:|
+| v1 linear regression (re-run) | 287 | 25.70 | 34.47 | 0.855% | 1.017 |
+| naive (tomorrow = today) | 287 | 25.28 | 34.09 | 0.841% | 1.000 |
+
+v1's model was 1.7% worse than simply repeating the previous close.
+
+v1's LSTM reported MAE $45.6 (notebook) and $51.4 (report): 1.79× and 2.01× naive's MAE over its test window (2024-08-08 to 2025-09-19, 282 days). It was unseeded and is not re-run here.
+
+v2 models on the same days, from the walk-forward backtest:
+
+| Model | Days | MAE | RMSE | MAPE | MAE vs naive |
+|---|---:|---:|---:|---:|---:|
+| lstm | 287 | 25.61 | 34.99 | 0.847% | 0.990 |
+| lgbm | 287 | 25.73 | 35.35 | 0.854% | 0.995 |
+| drift | 287 | 25.76 | 35.00 | 0.852% | 0.996 |
+| v1_linear | 287 | 25.79 | 34.99 | 0.853% | 0.997 |
+| naive | 287 | 25.86 | 35.09 | 0.855% | 1.000 |
+| ridge | 287 | 26.05 | 35.53 | 0.863% | 1.007 |
+
+Yahoo has since revised its GC=F history (2024-08-01 close: $2,435.00 in v1's download, $2,480.80 today), so v2's dollar errors are on different prices; compare the "MAE vs naive" column, which each row computes against naive on the same data.
+<!-- goldpred:v1:end -->
+
 ## How it works
 
 - Fetch daily gold futures prices.
@@ -69,13 +117,21 @@ No eligible model beats the naive "tomorrow = today" forecast over the last 2 ye
 - Retrain the live models every Saturday (`retrain` workflow) and use the champion as the headline model.
 - Render a static site from the log and scores, published with GitHub Pages, and refresh the "Latest forecast" section of this README with a static chart (`docs/forecast-chart.svg`).
 
-v1 → v2: v1's LSTM leaked future information by scaling on the full series before the train/test split. v2 fits scaling only inside each training window.
+```mermaid
+flowchart LR
+    A[Fetch prices] --> B[Features] --> C[Models] --> D[Hash-chained log] --> E[Score] --> F[Site and README]
+    G[Walk-forward backtest] --> H[Champion] --> F
+```
 
 Dates and data handling:
 
 - `as_of_date` is the latest completed gold session. A bar is complete once New York time passes 17:00 on its date; bars dated later (Globex reopens at 18:00 and starts the next day's bar) are dropped.
 - `target_date` = next US exchange session (approximate calendar; scoring always uses the first actual close after `as_of_date`).
 - A missing high or low on a bar is set to that bar's close (so its high-low range is 0), and a missing volume counts as no volume change; neither drops the day. A bar with a missing close is dropped. If the latest completed gold bar cannot be turned into features (for example, an exogenous series is more than 3 days stale), the daily run fails instead of silently skipping the day.
+
+## Story notebook
+
+[`notebooks/01_story.ipynb`](notebooks/01_story.ipynb) walks through the v1 re-run, the naive baseline and the walk-forward results from the committed files, with no network access.
 
 ## Run it locally
 
@@ -111,7 +167,7 @@ To reproduce the committed results from the committed snapshot, without touching
 uv run goldpred backtest --snapshot data/snapshots/<date>.csv --reports-dir /tmp/goldpred/reports --snapshots-dir /tmp/goldpred/snapshots --readme /tmp/goldpred/README.md
 ```
 
-The numbers should match `reports/backtest/results.json`, apart from `git_sha`. Rerunning on the same platform gives byte-identical results (checked); on a different CPU type, results may differ in the last decimals.
+The numbers should match `reports/backtest/results.json`, apart from `git_sha`. Measured: rerunning on the same machine gives byte-identical results. The committed results come from GitHub's `ubuntu-latest` runner; re-running the same snapshot on macOS arm64 gave predictions that differ by at most 0.000006 dollars (the LSTM; every other model matched exactly), and `results.md` was identical.
 
 ## Tamper evidence
 
@@ -119,16 +175,4 @@ Each row in the forecast log contains the hash of the previous row, so editing o
 
 These prove that the log was not quietly edited after the fact and that forecasts were published before their target dates. They do not prove the forecasts are any good; that is what the scores are for. They also do not stop someone with admin rights on the repo from rewriting history and re-hashing the whole chain. Such a rewrite would be visible, though, to anyone who cloned earlier or noted a tag or commit, because their copy would no longer match.
 
-## Going live
-
-The forecast log is permanent once published, so the order matters. Every log row records the `git_sha` of the code that made it, and the log starts empty (`data/forecasts/` holds only a `.gitkeep`) so that no row points at a commit that is later rewritten.
-
-1. Fix the commit author email/history (this rewrites every commit SHA, so it must happen before anything records a SHA that matters).
-2. Retrain from the new HEAD (`uv run goldpred train`) and commit `models/`, so each `meta.json` carries a real, clean `git_sha`.
-3. Create a public GitHub repo named `gold-price-predictor`, add it as `origin`, and push `main`. In Settings > Pages, set Source to "GitHub Actions".
-4. Run Actions > "daily" > Run workflow by hand. This first Actions run writes the genesis rows of the log with the real `GITHUB_SHA`.
-5. Protect `main`: Settings > Rules > Rulesets > New branch ruleset, target the default branch, empty bypass list, and turn on only "Restrict deletions" and "Block force pushes". Don't require pull requests or status checks: the daily job pushes straight to `main`, and these two rules don't block a normal push. Optionally add a tag ruleset for `record-*` with "Restrict updates" and "Restrict deletions" (leave "Restrict creations" off so the job can create tags).
-
-Expected result: a green run, a `forecast: <date>` commit, and the dashboard live at the link above.
-
-Outside CI, `git_sha` gets a `-dirty` suffix when the working tree has uncommitted or untracked changes.
+The one-time launch checklist is in [`docs/going-live.md`](docs/going-live.md).

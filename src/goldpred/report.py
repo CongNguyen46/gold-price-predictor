@@ -2,6 +2,7 @@
 
 import json
 import math
+from collections.abc import Collection
 from pathlib import Path
 
 import pandas as pd
@@ -164,8 +165,8 @@ def _champion_core(results: dict) -> str:
         return (
             f'No eligible model beats the naive "tomorrow = today" forecast over the '
             f"last {y} years of the backtest (naive and drift are baselines and can't "
-            f"be champion). The closest is **{m}** at {r}× naive's MAE. It leads the "
-            "dashboard anyway, but its forecasts should be read as no better than naive."
+            f"be champion). The closest is **{m}** at {r}× naive's MAE. Its "
+            "forecasts should be read as no better than naive."
         )
     pct = _fmt(abs(1 - ratio) * 100, ".1f")
     head = (
@@ -323,8 +324,16 @@ def headline_caveat(results: dict | None, model: str) -> str:
     return ""
 
 
-def headline_model(cfg: Config, results: dict | None) -> str:
+def headline_model(
+    cfg: Config, results: dict | None, logged: Collection[str] | None = None
+) -> str:
+    """The backtest champion if it is configured and (when ``logged`` is given)
+    has forecast rows in the log; otherwise the configured headline model."""
     champ = (results or {}).get("champion")
-    if champ and champ.get("model") in cfg.models:
+    if (
+        champ
+        and champ.get("model") in cfg.models
+        and (logged is None or champ["model"] in logged)
+    ):
         return champ["model"]
     return cfg.headline_model
