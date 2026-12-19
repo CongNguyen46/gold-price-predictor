@@ -407,6 +407,23 @@ def test_backtest_writes_v1_comparison_when_csv_exists(env):
     assert "MAE vs naive" in (tmp / "README.md").read_text()
 
 
+def test_backtest_v1_comparison_keeps_v2_rows(env):
+    """v1's test days fall inside the backtest, so the v2 rows must survive."""
+    from test_v1compare import write_v1_csv
+
+    tmp, args = env
+    _backtest_env(tmp)
+    csv = tmp / "v1.csv"
+    write_v1_csv(csv, make_prices()["close"].iloc[-60:])
+    v1_dir = tmp / "v1out"
+    r = run([*args, "--v1-csv", str(csv), "--v1-dir", str(v1_dir)], "backtest")
+    assert r.exit_code == 0, r.output
+    data = json.loads((v1_dir / "comparison.json").read_text())
+    assert "naive" in [row["model"] for row in data["v2_rows"]]
+    assert data["price_revision"] is None  # same prices on both sides
+    assert "v2 models on the same days" in (tmp / "README.md").read_text()
+
+
 def test_backtest_skips_v1_when_csv_missing(env):
     tmp, args = env
     _backtest_env(tmp)
