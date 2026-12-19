@@ -218,6 +218,20 @@ def test_price_revision_on_real_backtest_file():
     assert rev["v2_close"] != pytest.approx(rev["v1_close"])
 
 
+def test_string_dates_give_the_same_comparison():
+    """`backtest` passes walk_forward's frame, whose dates are ISO strings."""
+    path = Path(__file__).parent.parent / "reports" / "backtest" / "predictions.csv"
+    parsed = pd.read_csv(path, parse_dates=["date"])
+    as_text = pd.read_csv(path)
+    assert not pd.api.types.is_datetime64_any_dtype(as_text["date"])
+    close = load_v1_close(V1_CSV)
+    expected = compare_v1(close, parsed)
+    got = compare_v1(close, as_text)
+    assert expected["v2_rows"]
+    assert got["v2_rows"] == expected["v2_rows"]
+    assert got["price_revision"] == expected["price_revision"]
+
+
 def test_section_is_deterministic_and_worse_sentence(real_result):
     assert render_v1_section(real_result) == render_v1_section(real_result)
     text = render_v1_section(real_result)

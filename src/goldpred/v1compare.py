@@ -108,6 +108,9 @@ def _price_revision(
 
 
 def compare_v1(close: pd.Series, preds: pd.DataFrame | None) -> dict:
+    if preds is not None:
+        # walk_forward's frame carries ISO-string dates; the CSV reader parses them.
+        preds = preds.assign(date=pd.to_datetime(preds["date"]))
     X_train, X_test, y_train, y_test = v1_linear_split(close)
     pred = pd.Series(
         LinearRegression().fit(X_train, y_train).predict(X_test), index=y_test.index
