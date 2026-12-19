@@ -1,5 +1,6 @@
 import math
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -10,6 +11,8 @@ from goldpred.readme import (
     BT_START,
     MARK_END,
     MARK_START,
+    V1_END,
+    V1_START,
     render_chart_svg,
     render_section,
     update_readme,
@@ -137,3 +140,19 @@ def test_update_readme_marker_pairs_are_independent(tmp_path):
     text = path.read_text(encoding="utf-8")
     assert f"{MARK_START}\nNEW-L\n{MARK_END}" in text
     assert f"{BT_START}\nNEW-BT\n{BT_END}" in text
+
+
+def test_repo_readme_structure():
+    text = (Path(__file__).resolve().parent.parent / "README.md").read_text()
+    positions = []
+    for marker in (MARK_START, MARK_END, BT_START, BT_END, V1_START, V1_END):
+        assert text.count(marker) == 1, marker
+        positions.append(text.index(marker))
+    assert positions == sorted(positions)
+    for needle in (
+        "notebooks/01_story.ipynb",
+        "docs/going-live.md",
+        "Not financial advice",
+    ):
+        assert needle in text
+    assert "## Going live" not in text
