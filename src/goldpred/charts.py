@@ -55,7 +55,12 @@ def live_chart(scores: pd.DataFrame) -> str:
         margin={"l": 45, "r": 10, "t": 10, "b": 30},
         height=320,
         yaxis_title="MAE vs naive (cumulative)",
-        xaxis_title="forecast made on",
+        xaxis={
+            "title": "forecast made on",
+            "type": "date",
+            "tickformat": "%d %b",
+            "dtick": 86400000,
+        },
         legend={"orientation": "h", "y": -0.3},
     )
     return figure_html(fig)
@@ -65,21 +70,28 @@ def backtest_chart(
     preds: pd.DataFrame, start: str | None = None, champion: str | None = None
 ) -> str:
     """Actual vs predicted over the recent period, with a model dropdown."""
+    from goldpred.v1compare import _with_targets  # v1compare imports the site
+
     if preds.empty:
         return ""
-    last = preds["date"].max()
+    # `date` is the as-of date; each row forecasts the next trading day.
+    preds = _with_targets(preds)
+    if preds.empty:
+        return ""
     cutoff = (
-        pd.Timestamp(start) if start else last - pd.DateOffset(years=BACKTEST_YEARS)
+        pd.Timestamp(start)
+        if start
+        else preds["target"].max() - pd.DateOffset(years=BACKTEST_YEARS)
     )
-    recent = preds[preds["date"] >= cutoff].sort_values("date")
+    recent = preds[preds["target"] >= cutoff].sort_values("target")
     if recent.empty:
         return ""
     models = sorted(recent["model"].unique())
     shown = champion if champion in models else models[0]
-    actual = recent.drop_duplicates("date")
+    actual = recent.drop_duplicates("target")
 
     def days(frame: pd.DataFrame) -> list[str]:
-        return frame["date"].dt.strftime("%Y-%m-%d").tolist()
+        return frame["target"].dt.strftime("%Y-%m-%d").tolist()
 
     fig = go.Figure()
     fig.add_scatter(

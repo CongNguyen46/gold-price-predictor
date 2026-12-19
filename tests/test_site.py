@@ -524,3 +524,39 @@ def test_notebook_link_only_with_repo_url(
     monkeypatch.delenv("GITHUB_REPOSITORY")
     html = _build(tmp_path, prices, log, cfg, empty_scores, empty_summary)
     assert "01_story.ipynb" not in html
+
+
+def _trace_xy(html, name):
+    import json
+
+    tail = html[html.index("Plotly.newPlot") :]
+    data = json.JSONDecoder().raw_decode(tail[tail.index("[{") :])[0]
+    return next((t["x"], t["y"]) for t in data if t["name"] == name)
+
+
+def test_backtest_chart_plots_on_target_dates():
+    from goldpred.charts import backtest_chart
+
+    d = pd.to_datetime(["2026-12-01", "2026-12-02", "2026-12-03"])
+    preds = pd.DataFrame(
+        {
+            "date": list(d) * 2,
+            "model": ["naive"] * 3 + ["ridge"] * 3,
+            "actual_price": [10.0, 20.0, 30.0] * 2,
+            "pred_price": [11.0, 21.0, 31.0, 12.0, 22.0, 32.0],
+        }
+    )
+    html = backtest_chart(preds)
+    x, y = _trace_xy(html, "Actual")
+    assert x == ["2026-12-02", "2026-12-03"] and y == [10.0, 20.0]
+    x, y = _trace_xy(html, "ridge")
+    assert x == ["2026-12-02", "2026-12-03"] and y == [12.0, 22.0]
+
+
+def test_live_chart_uses_date_only_ticks():
+    from goldpred.charts import live_chart
+
+    scores = _scores([("2026-12-16", "naive", 1.0), ("2026-12-16", "ridge", 2.0),
+                      ("2026-12-17", "naive", 1.0), ("2026-12-17", "ridge", 1.0)])
+    html = live_chart(scores)
+    assert '"tickformat":"%d %b"' in html and '"dtick":86400000' in html
