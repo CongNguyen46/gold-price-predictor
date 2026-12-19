@@ -7,6 +7,7 @@ from goldpred.forecast_log import LOG_COLUMNS
 from goldpred.score import (
     SCORE_COLUMNS,
     SUMMARY_COLUMNS,
+    live_ratio_series,
     score_forecasts,
     summarise_scores,
 )
@@ -147,3 +148,35 @@ def test_summary_orders_by_ratio_not_mae():
     t = s.set_index("model")
     assert t.loc["a", "mae"] < t.loc["b", "mae"]
     assert list(s["model"]) == ["b", "a", "naive"]
+
+
+def _scores_frame(rows):
+    df = pd.DataFrame(rows, columns=["as_of_date", "model", "abs_error"])
+    df["as_of_date"] = pd.to_datetime(df["as_of_date"])
+    return df
+
+
+def test_live_ratio_series():
+    scores = _scores_frame(
+        [
+            ("2026-12-01", "naive", 1.0),
+            ("2026-12-02", "naive", 1.0),
+            ("2026-12-01", "ridge", 2.0),
+            ("2026-12-02", "ridge", 0.0),
+            ("2026-12-03", "ridge", 9.0),  # naive has not scored this day
+        ]
+    )
+    out = live_ratio_series(scores)
+    assert list(out.columns) == ["as_of_date", "model", "n", "ratio"]
+    assert list(out["model"]) == ["ridge", "ridge"]
+    assert list(out["ratio"]) == [2.0, 1.0]
+    assert list(out["n"]) == [1, 2]
+    assert list(out["as_of_date"]) == list(pd.to_datetime(["2026-12-01", "2026-12-02"]))
+
+
+def test_live_ratio_series_without_naive_is_empty():
+    scores = _scores_frame([("2026-12-01", "ridge", 2.0)])
+    for frame in (scores, pd.DataFrame(columns=SCORE_COLUMNS)):
+        out = live_ratio_series(frame)
+        assert out.empty
+        assert list(out.columns) == ["as_of_date", "model", "n", "ratio"]

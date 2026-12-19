@@ -475,7 +475,7 @@ def _site_text(tmp):
 def test_daily_headline_follows_champion(env):
     tmp, r = _daily_with_results(env, _results("lgbm"))
     assert r.exit_code == 0, r.output
-    assert "Model: lgbm" in (tmp / "site" / "index.html").read_text()
+    assert "model: lgbm" in (tmp / "site" / "index.html").read_text()
     assert "lgbm" in (tmp / "README.md").read_text()
     assert "<h2>Backtest</h2>" in (tmp / "site" / "index.html").read_text()
     assert CAVEAT in (tmp / "README.md").read_text()
@@ -485,7 +485,7 @@ def test_daily_headline_follows_champion(env):
 def test_daily_no_caveat_when_champion_beats_naive(env):
     tmp, r = _daily_with_results(env, _results("lgbm", beats=True))
     assert r.exit_code == 0, r.output
-    assert "Model: lgbm" in (tmp / "site" / "index.html").read_text()
+    assert "model: lgbm" in (tmp / "site" / "index.html").read_text()
     assert CAVEAT not in (tmp / "README.md").read_text()
     assert CAVEAT not in _site_text(tmp)
 
@@ -493,7 +493,7 @@ def test_daily_no_caveat_when_champion_beats_naive(env):
 def test_daily_champion_not_in_models_falls_back(env):
     tmp, r = _daily_with_results(env, _results("zzz"))
     assert r.exit_code == 0, r.output
-    assert "Model: ridge" in (tmp / "site" / "index.html").read_text()
+    assert "model: ridge" in (tmp / "site" / "index.html").read_text()
     assert "zzz" not in (tmp / "README.md").read_text()
     assert CAVEAT not in (tmp / "README.md").read_text()
     assert CAVEAT not in _site_text(tmp)
@@ -523,7 +523,7 @@ def test_daily_garbled_results_warns_and_falls_back(env, text):
     assert r.exit_code == 0, r.output
     assert "warning: ignoring" in r.output
     assert len(read_log(tmp / "d" / "forecasts.csv")) == 5
-    assert "Model: ridge" in (tmp / "site" / "index.html").read_text()
+    assert "model: ridge" in (tmp / "site" / "index.html").read_text()
     assert "<h2>Backtest</h2>" not in (tmp / "site" / "index.html").read_text()
 
 
@@ -545,4 +545,43 @@ def test_daily_headline_falls_back_to_logged_model(env):
     readme = (tmp / "README.md").read_text()
     assert "Model: ridge" in readme
     assert "No forecast yet" not in readme
-    assert "Model: ridge" in (tmp / "site" / "index.html").read_text()
+    assert "model: ridge" in (tmp / "site" / "index.html").read_text()
+
+
+def test_daily_survives_bad_predictions_and_v1_files(env):
+    tmp, args = env
+    (tmp / "reports" / "v1").mkdir(parents=True)
+    (tmp / "reports" / "predictions.csv").write_text("garbage\n")
+    (tmp / "reports" / "v1" / "comparison.json").write_text("{")
+    assert run(args, "train").exit_code == 0
+    r = run(args, "daily")
+    assert r.exit_code == 0, r.output
+    assert r.output.count("warning: ignoring") == 2
+    assert "predictions.csv" in r.output and "comparison.json" in r.output
+    html = (tmp / "site" / "index.html").read_text()
+    assert 'id="backtest-chart"' not in html
+    assert 'id="v1-v2"' not in html
+
+
+def test_build_site_draws_charts_from_good_files(env):
+    from goldpred.v1compare import compare_v1, write_v1_report
+
+    tmp, args = env
+    (tmp / "reports").mkdir()
+    dates = pd.bdate_range("2025-01-01", periods=30)
+    rows = [
+        {"date": d, "model": m, "refit_date": d, "last_close": 2000.0,
+         "pred_return": 0.0, "actual_return": 0.0, "pred_price": 2000.0 + i,
+         "actual_price": 2001.0}
+        for m, i in [("naive", 0), ("ridge", 1)] for d in dates
+    ]
+    pd.DataFrame(rows).to_csv(tmp / "reports" / "predictions.csv", index=False)
+    close = make_prices(300)["close"]
+    close.index = pd.bdate_range("2024-01-01", periods=300)
+    write_v1_report(compare_v1(close, None), tmp / "reports" / "v1")
+    assert run(args, "train").exit_code == 0
+    r = run(args + ["--v1-dir", str(tmp / "reports" / "v1")], "build-site")
+    assert r.exit_code == 0, r.output
+    assert "warning" not in r.output
+    html = (tmp / "site" / "index.html").read_text()
+    assert 'id="backtest-chart"' in html and 'id="v1-v2"' in html

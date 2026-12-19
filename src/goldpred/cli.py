@@ -53,7 +53,9 @@ from goldpred.train import current_git_sha, load_models, train_all
 from goldpred.v1compare import (
     compare_v1,
     load_v1_close,
+    load_v1_report,
     render_v1_section,
+    section_view,
     write_v1_report,
 )
 
@@ -179,9 +181,64 @@ def _with_champion(
     )
 
 
-def _site(cfg, prices, log, scores, summary, site_dir: Path, backtest=None) -> None:
+def _backtest_preds(reports_dir: Path) -> pd.DataFrame | None:
+    """The backtest's predictions for the site chart, or None.
+
+    A missing file is fine; an unreadable one warns and is ignored, so it can
+    never fail a daily run.
+    """
+    path = reports_dir / "predictions.csv"
+    if not path.exists():
+        return None
+    try:
+        preds = pd.read_csv(path)
+        missing = {"date", "model", "pred_price", "actual_price"} - set(preds.columns)
+        if missing:
+            raise ValueError(f"missing columns: {', '.join(sorted(missing))}")
+        preds["date"] = pd.to_datetime(preds["date"])
+        for col in ("pred_price", "actual_price"):
+            preds[col] = pd.to_numeric(preds[col])
+    except (ValueError, OSError, pd.errors.ParserError) as exc:
+        typer.echo(f"warning: ignoring {path}: {exc}", err=True)
+        return None
+    return preds
+
+
+def _v1_report(v1_dir: Path) -> dict | None:
+    """The v1 comparison for the site, or None (warning if it is malformed)."""
+    path = v1_dir / "comparison.json"
+    try:
+        report = load_v1_report(path)
+        if report is not None:
+            section_view(report)  # fails now, not while the page is built
+    except (ValueError, KeyError, TypeError, IndexError) as exc:
+        typer.echo(f"warning: ignoring {path}: {exc!s}", err=True)
+        return None
+    return report
+
+
+def _site(
+    cfg,
+    prices,
+    log,
+    scores,
+    summary,
+    site_dir: Path,
+    backtest=None,
+    preds=None,
+    v1=None,
+) -> None:
     out = build_site(
-        prices, log, scores, summary, cfg, site_dir, datetime.now(UTC), backtest
+        prices,
+        log,
+        scores,
+        summary,
+        cfg,
+        site_dir,
+        datetime.now(UTC),
+        backtest,
+        preds,
+        v1,
     )
     typer.echo(f"Site written to {out}")
 
@@ -313,6 +370,7 @@ def build_site_cmd(
     reports_dir: ReportsOpt = DEFAULT_REPORTS,
     snapshots_dir: SnapshotsOpt = DEFAULT_SNAPSHOTS,
     snapshot: SnapshotOpt = None,
+    v1_dir: V1DirOpt = DEFAULT_V1_DIR,
 ) -> None:
     """Fetch prices and render the static site."""
     try:
@@ -323,7 +381,15 @@ def build_site_cmd(
         scores = score_forecasts(existing, prices)
         cfg, results = _with_champion(cfg, reports_dir, existing)
         _site(
-            cfg, prices, existing, scores, summarise_scores(scores), site_dir, results
+            cfg,
+            prices,
+            existing,
+            scores,
+            summarise_scores(scores),
+            site_dir,
+            results,
+            _backtest_preds(reports_dir),
+            _v1_report(v1_dir),
         )
     except _EXPECTED_ERRORS as exc:
         raise _fail(exc) from exc
@@ -341,6 +407,7 @@ def daily(
     reports_dir: ReportsOpt = DEFAULT_REPORTS,
     snapshots_dir: SnapshotsOpt = DEFAULT_SNAPSHOTS,
     snapshot: SnapshotOpt = None,
+    v1_dir: V1DirOpt = DEFAULT_V1_DIR,
 ) -> None:
     """Fetch, forecast if there is a new trading day, score, rebuild the site and README."""
     try:
@@ -351,7 +418,17 @@ def daily(
         _forecast_if_new(cfg, prices, existing, log, models_dir)
         current, scored, summary = _score(cfg, prices, log, scores)
         cfg, results = _with_champion(cfg, reports_dir, current)
-        _site(cfg, prices, current, scored, summary, site_dir, results)
+        _site(
+            cfg,
+            prices,
+            current,
+            scored,
+            summary,
+            site_dir,
+            results,
+            _backtest_preds(reports_dir),
+            _v1_report(v1_dir),
+        )
         _readme(cfg, prices, current, summary, readme, chart, results)
     except _EXPECTED_ERRORS as exc:
         raise _fail(exc) from exc

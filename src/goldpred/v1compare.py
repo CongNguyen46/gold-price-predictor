@@ -146,45 +146,96 @@ def compare_v1(close: pd.Series, preds: pd.DataFrame | None) -> dict:
     }
 
 
+TABLE_COLUMNS = ["Model", "Days", "MAE", "RMSE", "MAPE", "MAE vs naive"]
+V2_INTRO = "v2 models on the same days, from the walk-forward backtest:"
+
+
+def _cells(name: str, r: dict) -> list[str]:
+    return [
+        name,
+        str(r["days"]),
+        f"{r['mae']:.2f}",
+        f"{r['rmse']:.2f}",
+        f"{r['mape']:.3f}%",
+        f"{r['ratio']:.3f}",
+    ]
+
+
 def _row(name: str, r: dict) -> str:
+    return "| " + " | ".join(_cells(name, r)) + " |"
+
+
+def intro_sentence(result: dict) -> str:
+    t = result["test"]
+    rep = V1_LINEAR_REPORTED
     return (
-        f"| {name} | {r['days']} | {r['mae']:.2f} | {r['rmse']:.2f} | "
-        f"{r['mape']:.3f}% | {r['ratio']:.3f} |"
+        f"v1 (the 2025 assignment) reported MAE ${rep['mae']:.2f} and MAPE "
+        f"{rep['mape']:.2f}% for linear regression on the last 5 closes. Re-run "
+        f"on v1's own data and split (test {t['start']} to {t['end']}, "
+        f"{t['days']} days):"
     )
 
 
-def render_v1_section(result: dict) -> str:
-    t, lstm = result["test"], result["v1_lstm"]
-    rep = V1_LINEAR_REPORTED
+def verdict_sentence(result: dict) -> str:
     r = result["v1_rows"][0]["ratio"]
+    return (
+        f"v1's model was {abs(r - 1) * 100:.1f}% {'worse' if r > 1 else 'better'} "
+        "than simply repeating the previous close."
+    )
+
+
+def lstm_sentence(result: dict) -> str:
+    lstm = result["v1_lstm"]
+    return (
+        f"v1's LSTM reported MAE ${lstm['reported_notebook']} (notebook) and "
+        f"${lstm['reported_report']} (report): {lstm['ratio_notebook']:.2f}× and "
+        f"{lstm['ratio_report']:.2f}× naive's MAE over its test window "
+        f"({lstm['start']} to {lstm['end']}, {lstm['days']} days). It was unseeded "
+        "and is not re-run here."
+    )
+
+
+def revision_sentence(rev: dict) -> str:
+    return (
+        f"Yahoo has since revised its GC=F history ({rev['date']} close: "
+        f"${rev['v1_close']:,.2f} in v1's download, "
+        f"${rev['v2_close']:,.2f} today), so v2's dollar errors are on "
+        'different prices; compare the "MAE vs naive" column, which each '
+        "row computes against naive on the same data."
+    )
+
+
+def section_view(result: dict) -> dict:
+    """The v1 -> v2 section as plain strings, for the dashboard to lay out."""
+    rev = result.get("price_revision")
+    return {
+        "intro": intro_sentence(result),
+        "columns": TABLE_COLUMNS,
+        "v1_rows": [_cells(x["label"], x) for x in result["v1_rows"]],
+        "verdict": verdict_sentence(result),
+        "lstm": lstm_sentence(result),
+        "v2_intro": V2_INTRO,
+        "v2_rows": [_cells(x["model"], x) for x in result["v2_rows"]],
+        "no_v2": NO_V2,
+        "revision": revision_sentence(rev) if rev else "",
+    }
+
+
+def render_v1_section(result: dict) -> str:
     out = [
-        (
-            f"v1 (the 2025 assignment) reported MAE ${rep['mae']:.2f} and MAPE "
-            f"{rep['mape']:.2f}% for linear regression on the last 5 closes. Re-run "
-            f"on v1's own data and split (test {t['start']} to {t['end']}, "
-            f"{t['days']} days):"
-        ),
+        intro_sentence(result),
         "",
         _TABLE_HEAD,
         *(_row(x["label"], x) for x in result["v1_rows"]),
         "",
-        (
-            f"v1's model was {abs(r - 1) * 100:.1f}% {'worse' if r > 1 else 'better'} "
-            "than simply repeating the previous close."
-        ),
+        verdict_sentence(result),
         "",
-        (
-            f"v1's LSTM reported MAE ${lstm['reported_notebook']} (notebook) and "
-            f"${lstm['reported_report']} (report): {lstm['ratio_notebook']:.2f}× and "
-            f"{lstm['ratio_report']:.2f}× naive's MAE over its test window "
-            f"({lstm['start']} to {lstm['end']}, {lstm['days']} days). It was unseeded "
-            "and is not re-run here."
-        ),
+        lstm_sentence(result),
         "",
     ]
     if result["v2_rows"]:
         out += [
-            "v2 models on the same days, from the walk-forward backtest:",
+            V2_INTRO,
             "",
             _TABLE_HEAD,
             *(_row(x["model"], x) for x in result["v2_rows"]),
@@ -193,16 +244,7 @@ def render_v1_section(result: dict) -> str:
         out.append(NO_V2)
     rev = result.get("price_revision")
     if rev:
-        out += [
-            "",
-            (
-                f"Yahoo has since revised its GC=F history ({rev['date']} close: "
-                f"${rev['v1_close']:,.2f} in v1's download, "
-                f"${rev['v2_close']:,.2f} today), so v2's dollar errors are on "
-                'different prices; compare the "MAE vs naive" column, which each '
-                "row computes against naive on the same data."
-            ),
-        ]
+        out += ["", revision_sentence(rev)]
     return "\n".join(out)
 
 

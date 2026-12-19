@@ -5,44 +5,65 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gold Price Predictor</title>
 <style>
-body{font-family:system-ui,sans-serif;max-width:860px;margin:0 auto;padding:1rem;color:#222}
-h1{font-size:1.4rem}
-.headline{font-size:1.6rem;margin:.5rem 0}
+*{box-sizing:border-box}
+body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;max-width:860px;margin:0 auto;padding:1rem;color:#222;line-height:1.45;background:#fafaf8}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:.2rem 1rem;border-bottom:2px solid #d4af37;padding-bottom:.4rem}
+h1{font-size:1.4rem;margin:.2rem 0}
+h2{font-size:1.15rem;margin:0 0 .6rem}
+section{background:#fff;border:1px solid #e6e3d8;border-radius:8px;padding:.9rem 1rem;margin:1rem 0;overflow:hidden}
+.headline{font-size:1.5rem;font-weight:600;margin:.3rem 0}
+.up{color:#1b7a3a}.down{color:#b3261e}.flat{color:#666}
 .muted{color:#666;font-size:.9rem}
 .caveat{color:#8a5a00;margin:.3rem 0}
 #stale-warning{background:#fff3cd;border:1px solid #e0b100;padding:.6rem;margin:1rem 0}
-table{border-collapse:collapse;width:100%}
-th,td{border-bottom:1px solid #ddd;padding:.3rem .5rem;text-align:right}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{border-bottom:1px solid #ddd;padding:.3rem .5rem;text-align:right;white-space:nowrap}
 th:first-child,td:first-child{text-align:left}
-footer{margin-top:2rem;font-size:.85rem;color:#666}
+ul{padding-left:1.2rem;margin:.3rem 0}
+li{margin:.35rem 0}
+footer{margin:1.5rem 0 1rem;font-size:.85rem;color:#666}
+footer a{color:#1a5fb4}
+@media (max-width:480px){body{padding:.6rem}section{padding:.7rem .7rem}.headline{font-size:1.25rem}th,td{padding:.25rem .35rem;font-size:.82rem}}
 </style>
+{{ plotly_tag }}
 </head>
 <body data-latest-as-of="{{ latest_as_of }}">
+<header>
 <h1>Gold Price Predictor</h1>
+<span class="muted">Last updated {{ built }}</span>
+</header>
 <div id="stale-warning" hidden>Warning: forecasts look stale (no update in more than 3 weekdays).</div>
 
-<section>
+<section id="forecast">
 {% if headline %}
 <div class="headline">
-  {{ headline.target_date }}: ${{ "{:,.2f}".format(headline.pred_price) }}
-  ({{ "{:+.2f}".format(headline.pct_change) }}%)
+  Next-day forecast ({{ headline.target_label }}) &nbsp; ${{ "{:,.2f}".format(headline.pred_price) }}
+  &nbsp; <span class="{{ 'up' if headline.pct_change > 0 else 'down' if headline.pct_change < 0 else 'flat' }}">{{ headline.arrow }} {{ "{:+.2f}".format(headline.pct_change) }}%</span>
 </div>
-<div class="muted">Model: {{ headline.model }} &middot; forecast made from data as of {{ headline.as_of }}</div>
+<div class="muted">model: {{ headline.model }} &middot; forecast made from data as of {{ headline.as_of }}</div>
 {% else %}
 <div class="headline">No forecast yet</div>
-<div class="muted">Model: {{ headline_model }}</div>
+<div class="muted">model: {{ headline_model }}</div>
 {% endif %}
+<p>Last close ({{ last_close_label }}) &nbsp; ${{ "{:,.2f}".format(last_close) }}</p>
 {% if caveat %}<p class="caveat">{{ caveat }}</p>{% endif %}
-<p>Last close ({{ last_close_date }}): ${{ "{:,.2f}".format(last_close) }}</p>
 </section>
 
-<section>
+<section id="price-chart">
 {{ chart_html|safe }}
 </section>
 
-<section>
+<section id="live">
 <h2>Live track record</h2>
+{% if live_chart_html %}
+<div id="live-chart">
+<p class="muted">Running MAE ratio against naive for forecasts scored so far; below the dashed line a model beat naive.</p>
+{{ live_chart_html|safe }}
+</div>
+{% endif %}
 {% if summary %}
+<div class="scroll">
 <table>
 <thead><tr><th>Model</th><th>N</th><th>MAE</th><th>RMSE</th><th>MAPE %</th><th>MAE vs naive</th><th>Hit rate</th></tr></thead>
 <tbody>
@@ -51,17 +72,28 @@ footer{margin-top:2rem;font-size:.85rem;color:#666}
 {% endfor %}
 </tbody>
 </table>
+</div>
 {% else %}
 <p>No scored forecasts yet.</p>
 {% endif %}
 </section>
 
+{% if backtest or backtest_chart_html %}
+<section id="backtest">
 {% if backtest %}
-<section>
 <h2>Backtest</h2>
 <p class="muted">{{ backtest.intro }}</p>
+{% endif %}
+{% if backtest_chart_html %}
+<div id="backtest-chart">
+<p class="muted">Actual close against each model's walk-forward prediction; pick a model in the dropdown.</p>
+{{ backtest_chart_html|safe }}
+</div>
+{% endif %}
+{% if backtest %}
 {% for t in backtest.tables %}
 <p>{{ t.title_html }}</p>
+<div class="scroll">
 <table>
 <thead><tr>{% for c in backtest.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>
 <tbody>
@@ -70,14 +102,59 @@ footer{margin-top:2rem;font-size:.85rem;color:#666}
 {% endfor %}
 </tbody>
 </table>
+</div>
 {% if t.champion_text %}<p>{{ t.champion_html }}</p>{% endif %}
 {% endfor %}
+{% endif %}
 </section>
 {% endif %}
 
+{% if v1 %}
+<section id="v1-v2">
+<h2>v1 &rarr; v2</h2>
+<p>{{ v1.intro }}</p>
+<div class="scroll">
+<table>
+<thead><tr>{% for c in v1.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for r in v1.v1_rows %}<tr>{% for c in r %}<td>{{ c }}</td>{% endfor %}</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+<p>{{ v1.verdict }}</p>
+<p>{{ v1.lstm }}</p>
+{% if v1.v2_rows %}
+<p>{{ v1.v2_intro }}</p>
+<div class="scroll">
+<table>
+<thead><tr>{% for c in v1.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for r in v1.v2_rows %}<tr>{% for c in r %}<td>{{ c }}</td>{% endfor %}</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% else %}
+<p>{{ v1.no_v2 }}</p>
+{% endif %}
+{% if v1.revision %}<p class="muted">{{ v1.revision }}</p>{% endif %}
+</section>
+{% endif %}
+
+<section id="how">
+<h2>How it works</h2>
+<ul>
+<li>Each trading day the job fetches gold futures (GC=F) and market inputs, then every model forecasts the next close.</li>
+<li>Six models run side by side: naive, drift, linear, ridge, LightGBM and an LSTM. Naive (&ldquo;tomorrow = today&rdquo;) is the bar to beat.</li>
+<li>Leakage rule: a forecast only uses data available at its as-of date, and all scaling and fitting stay inside the training window.</li>
+<li>Walk-forward setup: from 2020, refit on an expanding window every 21 trading days and predict the days until the next refit; each model is compared with naive using a Diebold-Mariano test.</li>
+<li>Every forecast goes into a hash-chained log and is scored once the real close arrives, so the live record cannot be rewritten.</li>
+</ul>
+</section>
+
 <footer>
-<p>Last updated {{ built }}</p>
-<p>Not financial advice.{% if repo_url %} <a href="{{ repo_url }}">GitHub repository</a>{% endif %}</p>
+<p>Not financial advice.{% if repo_url %} <a href="{{ repo_url }}">GitHub repository</a> &middot; <a href="{{ repo_url }}/blob/main/notebooks/01_story.ipynb">Project story notebook</a>{% endif %}</p>
 </footer>
 
 <script>

@@ -14,7 +14,17 @@ SCORE_COLUMNS = [
     "pct_error",
     "direction_hit",
 ]
-SUMMARY_COLUMNS = ["model", "n", "mae", "rmse", "mape", "mae_ratio_vs_naive", "hit_rate"]
+SUMMARY_COLUMNS = [
+    "model",
+    "n",
+    "mae",
+    "rmse",
+    "mape",
+    "mae_ratio_vs_naive",
+    "hit_rate",
+]
+
+RATIO_COLUMNS = ["as_of_date", "model", "n", "ratio"]
 
 _NAIVE = "naive"
 MIN_SCORED_DAYS = 20
@@ -126,3 +136,37 @@ def summarise_scores(scores: pd.DataFrame) -> pd.DataFrame:
     )
     order = key.sort_values(["short", "no_ratio", "ratio", "model"]).index
     return out.loc[order].reset_index(drop=True)
+
+
+def live_ratio_series(scores: pd.DataFrame) -> pd.DataFrame:
+    """Running MAE ratio vs naive for each non-naive model.
+
+    Over the as_of_dates both the model and naive have scored, in date order,
+    ``ratio`` is the cumulative model abs error over the cumulative naive abs
+    error and ``n`` is the running count. Empty when there is no naive record.
+    """
+    empty = pd.DataFrame(columns=RATIO_COLUMNS)
+    if scores.empty or _NAIVE not in set(scores["model"]):
+        return empty
+    by_day = scores.groupby(["model", "as_of_date"])["abs_error"].mean()
+    naive = by_day.loc[_NAIVE]
+    parts = []
+    for model in sorted(set(scores["model"]) - {_NAIVE}):
+        err = by_day.loc[model]
+        days = err.index.intersection(naive.index).sort_values()
+        if len(days) == 0:
+            continue
+        ratio = err.loc[days].cumsum() / naive.loc[days].cumsum()
+        parts.append(
+            pd.DataFrame(
+                {
+                    "as_of_date": days,
+                    "model": model,
+                    "n": range(1, len(days) + 1),
+                    "ratio": ratio.to_numpy(dtype=float),
+                }
+            )
+        )
+    if not parts:
+        return empty
+    return pd.concat(parts, ignore_index=True)[RATIO_COLUMNS]
