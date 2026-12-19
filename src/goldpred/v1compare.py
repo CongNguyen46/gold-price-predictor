@@ -7,6 +7,7 @@ then v2's walk-forward predictions are scored on the days they share with v1's
 test period.
 """
 
+import itertools
 import json
 from pathlib import Path
 
@@ -67,11 +68,25 @@ def _iso(ts) -> str:
     return pd.Timestamp(ts).date().isoformat()
 
 
+def _with_targets(preds: pd.DataFrame) -> pd.DataFrame:
+    """Add `target`: the trading day each row forecasts.
+
+    `date` in the backtest predictions is the as-of date; the row forecasts the
+    next trading day, which is the next distinct date in the file. The last
+    date has no known successor, so its rows are dropped.
+    """
+    dates = pd.Series(sorted(preds["date"].unique()))
+    nxt = dict(itertools.pairwise(dates))
+    out = preds.assign(target=preds["date"].map(nxt))
+    return out[out["target"].notna()]
+
+
 def _v2_rows(preds: pd.DataFrame | None, test_dates: pd.DatetimeIndex) -> list[dict]:
     if preds is None or preds.empty:
         return []
-    p = preds[preds["date"].isin(test_dates)]
-    by_model = {m: g.set_index("date") for m, g in p.groupby("model")}
+    p = _with_targets(preds)
+    p = p[p["target"].isin(test_dates)]
+    by_model = {m: g.set_index("target") for m, g in p.groupby("model")}
     naive = by_model.get("naive")
     if naive is None:
         return []
@@ -89,13 +104,17 @@ def _v2_rows(preds: pd.DataFrame | None, test_dates: pd.DatetimeIndex) -> list[d
 def _price_revision(
     preds: pd.DataFrame | None, close: pd.Series, test_dates: pd.DatetimeIndex
 ) -> dict | None:
+    """Compare v1's close on the first test day T with v2's close on T.
+
+    v2's close on T is `last_close` of the row whose as-of date is T.
+    """
     if preds is None:
         return None
     naive = preds[(preds["model"] == "naive") & preds["date"].isin(test_dates)]
     if naive.empty:
         return None
     first = naive.sort_values("date").iloc[0]
-    v1_close, v2_close = float(close[first["date"]]), float(first["actual_price"])
+    v1_close, v2_close = float(close[first["date"]]), float(first["last_close"])
     if abs(v1_close - v2_close) < 0.005:
         return None
     return {"date": _iso(first["date"]), "v1_close": v1_close, "v2_close": v2_close}

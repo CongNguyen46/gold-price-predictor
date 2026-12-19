@@ -41,20 +41,36 @@ def v1_test_dates(close: pd.Series) -> pd.DatetimeIndex:
     return v1_linear_split(close)[3].index
 
 
-def pred_rows(model: str, close: pd.Series, dates, pred_offset: float) -> pd.DataFrame:
-    actual = close.loc[dates]
+def pred_rows(
+    model: str, close: pd.Series, targets, pred_offset: float
+) -> pd.DataFrame:
+    """Backtest-shaped rows that forecast `targets`.
+
+    As in the real file, `date` is the as-of day (the trading day before the
+    target), `last_close` is that day's close and `actual_price` is the target's.
+    """
+    pos = close.index.get_indexer(pd.DatetimeIndex(targets))
+    asof = close.index[pos - 1]
+    last = close.iloc[pos - 1].to_numpy()
     return pd.DataFrame(
         {
-            "date": dates,
+            "date": asof,
             "model": model,
-            "refit_date": dates,
-            "last_close": close.shift(1).loc[dates].to_numpy(),
+            "refit_date": asof,
+            "last_close": last,
             "pred_return": 0.0,
             "actual_return": 0.0,
-            "pred_price": close.shift(1).loc[dates].to_numpy() + pred_offset,
-            "actual_price": actual.to_numpy(),
+            "pred_price": last + pred_offset,
+            "actual_price": close.iloc[pos].to_numpy(),
         }
     )
+
+
+def padded(full: pd.Series, n: int = 50):
+    """v1's close is `full[:n]`; v2 also knows the day after, so the last
+    test day's row has a known target."""
+    close = full.iloc[:n]
+    return close, v1_test_dates(close)
 
 
 @pytest.fixture(scope="module")
@@ -104,13 +120,14 @@ def test_v1_lstm_window(real_result):
 
 
 def test_v2_rows_use_common_dates():
-    close = synthetic_close()
-    dates = v1_test_dates(close)
+    full = synthetic_close()
+    close, dates = padded(full)
+    extra = full.index[50:51]  # the as-of row for the last test day
     preds = pd.concat(
         [
-            pred_rows("naive", close, dates, 0.0),
-            pred_rows("m", close, dates[1:], 1.0),
-            pred_rows("outside", close, close.index[:5][1:], 0.0),
+            pred_rows("naive", full, dates.append(extra), 0.0),
+            pred_rows("m", full, dates[1:], 1.0),
+            pred_rows("outside", full, close.index[:5][1:], 0.0),
         ],
         ignore_index=True,
     )
@@ -120,8 +137,9 @@ def test_v2_rows_use_common_dates():
     m = rows["m"]
     assert m["days"] == result["test"]["days"] - 1
     own = dates[1:]
-    naive_mae = np.mean(np.abs(close.loc[own] - close.shift(1).loc[own]))
-    own_mae = np.mean(np.abs(close.loc[own] - close.shift(1).loc[own] - 1.0))
+    prev = full.shift(1)
+    naive_mae = np.mean(np.abs(full.loc[own] - prev.loc[own]))
+    own_mae = np.mean(np.abs(full.loc[own] - prev.loc[own] - 1.0))
     assert m["mae"] == pytest.approx(own_mae)
     assert m["ratio"] == pytest.approx(m["mae"] / naive_mae)
     assert rows["naive"]["days"] == result["test"]["days"]
@@ -130,9 +148,30 @@ def test_v2_rows_use_common_dates():
     assert ratios == sorted(ratios)
 
 
+def test_v2_rows_align_on_target_dates():
+    full = synthetic_close()
+    close, dates = padded(full)
+    t, t2 = dates[0], dates[1]
+    # The row as-of T-1 forecasts v1 test day T and counts for it.
+    row = pred_rows("naive", full, pd.DatetimeIndex([t]), 0.0)
+    assert row["date"].iloc[0] < t
+    pad = pred_rows("naive", full, pd.DatetimeIndex([t2]), 0.0)  # as-of T
+    rows = compare_v1(close, pd.concat([row, pad]))["v2_rows"]
+    assert [(r["model"], r["days"]) for r in rows] == [("naive", 1)]
+    assert rows[0]["mae"] == pytest.approx(
+        abs(full.loc[t] - full.loc[row["date"].iloc[0]])
+    )
+    # The row as-of T forecasts T+1, so it never counts for day T.
+    t3 = dates[2]
+    nxt = pred_rows("naive", full, pd.DatetimeIndex([t3]), 0.0)  # as-of T+1
+    rows = compare_v1(close, pd.concat([pad, nxt]))["v2_rows"]
+    assert rows[0]["days"] == 1
+    assert rows[0]["mae"] == pytest.approx(abs(full.loc[t2] - full.loc[t]))
+
+
 def test_v2_rows_empty_without_overlap():
     close = synthetic_close()
-    preds = pred_rows("naive", close, close.index[1:5], 0.0)
+    preds = pred_rows("naive", close, close.index[2:5], 0.0)
     assert compare_v1(close, preds)["v2_rows"] == []
     assert compare_v1(close, None)["v2_rows"] == []
 
@@ -144,22 +183,33 @@ def test_section_without_v2_rows(real_result):
 
 
 def test_price_revision_sentence():
-    close = synthetic_close()
-    dates = v1_test_dates(close)
-    same = pred_rows("naive", close, dates, 0.0)
+    full = synthetic_close()
+    close, dates = padded(full)
+    targets = dates.append(full.index[50:51])
+    same = pred_rows("naive", full, targets, 0.0)
     assert compare_v1(close, same)["price_revision"] is None
     assert "Yahoo has since revised" not in render_v1_section(compare_v1(close, same))
 
     revised = same.copy()
-    revised.loc[0, "actual_price"] = 2435.0
+    i = revised.index[revised["date"] == dates[0]][0]
+    revised.loc[i, "last_close"] = 2435.0  # v2's close on the first test day
     result = compare_v1(close, revised)
     rev = result["price_revision"]
     assert rev["date"] == dates[0].date().isoformat()
     assert rev["v2_close"] == 2435.0
+    assert rev["v1_close"] == pytest.approx(close.loc[dates[0]])
     text = render_v1_section(result)
     assert "Yahoo has since revised its GC=F history" in text
     assert "$2,435.00 today" in text
     assert f"${rev['v1_close']:,.2f} in v1's download" in text
+
+
+def test_price_revision_on_real_backtest_file():
+    path = Path(__file__).parent.parent / "reports" / "backtest" / "predictions.csv"
+    preds = pd.read_csv(path, parse_dates=["date"])
+    rev = compare_v1(load_v1_close(V1_CSV), preds)["price_revision"]
+    assert rev["date"] == "2024-08-01"
+    assert rev["v2_close"] == pytest.approx(2480.80, abs=0.01)
 
 
 def test_section_is_deterministic_and_worse_sentence(real_result):
