@@ -1,6 +1,6 @@
 {
   "name": "lstm",
-  "trained_through": "2026-12-16",
+  "trained_through": "2026-12-17",
   "features": [
     "ret_lag_1",
     "ret_lag_2",
@@ -52,9 +52,9 @@
     "batch_size": 64,
     "lr": 0.001,
     "val_fraction": 0.1,
-    "epochs_trained": 8,
-    "best_val_loss": 2.3361709117889404
+    "epochs_trained": 6,
+    "best_val_loss": 2.3407251834869385
   },
   "seed": 42,
-  "git_sha": "55df17260b0ff30d05dde79b62600b4d64491876"
+  "git_sha": "c26c3747d5471233be220aad5d8a58be6b2602b4"
 }

@@ -1,6 +1,6 @@
 {
   "name": "lgbm",
-  "trained_through": "2026-12-16",
+  "trained_through": "2026-12-17",
   "features": [
     "ret_lag_1",
     "ret_lag_2",
@@ -53,5 +53,5 @@
     "n_jobs": 1
   },
   "seed": 42,
-  "git_sha": "55df17260b0ff30d05dde79b62600b4d64491876"
+  "git_sha": "c26c3747d5471233be220aad5d8a58be6b2602b4"
 }
