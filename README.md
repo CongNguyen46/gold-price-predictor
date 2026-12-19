@@ -41,31 +41,31 @@ Updated automatically each weekday. Interactive version: https://congnguyen46.gi
 ## Backtest
 
 <!-- goldpred:backtest:start -->
-Walk-forward backtest, refit every 21 trading days; predictions from 2020-01-02 to 2026-12-16.
+Walk-forward backtest, refit every 21 trading days; predictions from 2020-01-02 to 2026-12-17.
 
-**Last 2 years (2024-12-18 to 2026-12-16): the champion is chosen on this period.**
-
-| Model | Days | MAE | RMSE | MAPE | Direction hit rate | MAE vs naive | DM p-value vs naive (direction) |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| drift | 502 | 46.44 | 68.23 | 1.15% | 54.6% | 0.998 | 0.217 (better) |
-| naive | 502 | 46.51 | 68.23 | 1.16% | — | — | — |
-| lstm | 502 | 46.58 | 68.30 | 1.16% | 52.2% | 1.001 | 0.840 (worse) |
-| lgbm | 502 | 46.58 | 68.39 | 1.16% | 53.4% | 1.001 | 0.926 (worse) |
-| ridge | 502 | 46.86 | 68.03 | 1.16% | 50.2% | 1.008 | 0.408 (worse) |
-| v1_linear | 502 | 46.94 | 69.02 | 1.16% | 53.8% | 1.009 | 0.191 (worse) |
-
-No eligible model beats the naive "tomorrow = today" forecast over the last 2 years of the backtest (naive and drift are baselines and can't be champion). The closest is **lstm** at 1.001× naive's MAE. It leads the dashboard anyway, but its forecasts should be read as no better than naive. The drift baseline (the average past daily return) does edge out naive over the same 2 years: 0.998× its MAE (DM p = 0.217, better).
-
-**Full test period (2020-01-02 to 2026-12-16).**
+**Last 2 years (2024-12-19 to 2026-12-17): the champion is chosen on this period.**
 
 | Model | Days | MAE | RMSE | MAPE | Direction hit rate | MAE vs naive | DM p-value vs naive (direction) |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| drift | 1752 | 23.61 | 40.26 | 0.86% | 54.3% | 0.998 | 0.022 (better) |
-| naive | 1752 | 23.65 | 40.27 | 0.86% | — | — | — |
-| lstm | 1752 | 23.73 | 40.31 | 0.87% | 52.1% | 1.004 | 0.411 (worse) |
-| v1_linear | 1752 | 23.79 | 40.66 | 0.87% | 50.2% | 1.006 | 0.126 (worse) |
-| ridge | 1752 | 23.92 | 40.23 | 0.87% | 50.7% | 1.012 | 0.056 (worse) |
-| lgbm | 1752 | 24.08 | 40.53 | 0.89% | 52.7% | 1.018 | 0.049 (worse) |
+| drift | 502 | 46.47 | 68.25 | 1.15% | 54.6% | 0.999 | 0.224 (better) |
+| naive | 502 | 46.54 | 68.25 | 1.16% | — | — | — |
+| lstm | 502 | 46.62 | 68.33 | 1.16% | 52.0% | 1.002 | 0.803 (worse) |
+| lgbm | 502 | 46.66 | 68.43 | 1.16% | 53.4% | 1.002 | 0.869 (worse) |
+| ridge | 502 | 46.93 | 68.07 | 1.16% | 50.0% | 1.008 | 0.359 (worse) |
+| v1_linear | 502 | 46.98 | 69.05 | 1.16% | 53.8% | 1.009 | 0.187 (worse) |
+
+No eligible model beats the naive "tomorrow = today" forecast over the last 2 years of the backtest (naive and drift are baselines and can't be champion). The closest is **lstm** at 1.002× naive's MAE. Its forecasts should be read as no better than naive. The drift baseline (the average past daily return) does edge out naive over the same 2 years: 0.999× its MAE (DM p = 0.224, better).
+
+**Full test period (2020-01-02 to 2026-12-17).**
+
+| Model | Days | MAE | RMSE | MAPE | Direction hit rate | MAE vs naive | DM p-value vs naive (direction) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| drift | 1753 | 23.63 | 40.28 | 0.86% | 54.3% | 0.998 | 0.024 (better) |
+| naive | 1753 | 23.67 | 40.28 | 0.86% | — | — | — |
+| lstm | 1753 | 23.75 | 40.33 | 0.87% | 52.1% | 1.004 | 0.404 (worse) |
+| v1_linear | 1753 | 23.82 | 40.67 | 0.87% | 50.1% | 1.006 | 0.121 (worse) |
+| ridge | 1753 | 23.95 | 40.25 | 0.88% | 50.7% | 1.012 | 0.053 (worse) |
+| lgbm | 1753 | 24.10 | 40.54 | 0.89% | 52.7% | 1.018 | 0.050 (worse) |
 <!-- goldpred:backtest:end -->
 
 ## v1 → v2
@@ -92,18 +92,7 @@ v1's model was 1.7% worse than simply repeating the previous close.
 
 v1's LSTM reported MAE $45.6 (notebook) and $51.4 (report): 1.79× and 2.01× naive's MAE over its test window (2024-08-08 to 2025-09-19, 282 days). It was unseeded and is not re-run here.
 
-v2 models on the same days, from the walk-forward backtest:
-
-| Model | Days | MAE | RMSE | MAPE | MAE vs naive |
-|---|---:|---:|---:|---:|---:|
-| lstm | 287 | 25.61 | 34.99 | 0.847% | 0.990 |
-| lgbm | 287 | 25.73 | 35.35 | 0.854% | 0.995 |
-| drift | 287 | 25.76 | 35.00 | 0.852% | 0.996 |
-| v1_linear | 287 | 25.79 | 34.99 | 0.853% | 0.997 |
-| naive | 287 | 25.86 | 35.09 | 0.855% | 1.000 |
-| ridge | 287 | 26.05 | 35.53 | 0.863% | 1.007 |
-
-Yahoo has since revised its GC=F history (2024-08-01 close: $2,435.00 in v1's download, $2,480.80 today), so v2's dollar errors are on different prices; compare the "MAE vs naive" column, which each row computes against naive on the same data.
+The v2 rows appear after the next backtest run.
 <!-- goldpred:v1:end -->
 
 ## How it works
