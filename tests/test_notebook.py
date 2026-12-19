@@ -30,3 +30,8 @@ def test_notebook_finds_repo_root_from_either_cwd():
     first = "".join(_code_cells(_load())[0]["source"])
     assert "pyproject.toml" in first
     assert "Path.cwd().parent" in first
+
+
+def test_notebook_has_no_execution_metadata():
+    for cell in _load()["cells"]:
+        assert "execution" not in cell.get("metadata", {})
