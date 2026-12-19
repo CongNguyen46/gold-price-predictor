@@ -31,11 +31,11 @@ Updated automatically each weekday. Interactive version: https://congnguyen46.gi
 
 | Model | Scored | MAE | RMSE | MAPE | MAE vs naive | Direction hit rate |
 |---|---:|---:|---:|---:|---:|---:|
-| ridge | 2 | 72.30 | 73.76 | 1.95% | 0.993 | 50% |
-| naive | 2 | 72.85 | 76.38 | 1.96% | 1.000 | — |
-| drift | 2 | 72.86 | 76.09 | 1.96% | 1.000 | 50% |
-| lgbm | 2 | 73.24 | 76.16 | 1.97% | 1.005 | 50% |
-| v1_linear | 2 | 73.64 | 76.49 | 1.98% | 1.011 | 50% |
+| ridge | 2 | 70.90 | 72.69 | 1.91% | 0.992 | 50% |
+| naive | 2 | 71.45 | 75.49 | 1.92% | 1.000 | — |
+| drift | 2 | 71.46 | 75.17 | 1.92% | 1.000 | 50% |
+| lgbm | 2 | 71.84 | 75.22 | 1.93% | 1.005 | 50% |
+| v1_linear | 2 | 72.24 | 75.54 | 1.94% | 1.011 | 50% |
 <!-- goldpred:latest:end -->
 
 ## Backtest
