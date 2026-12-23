@@ -17,9 +17,9 @@ Not financial advice.
 ## Latest forecast
 
 <!-- goldpred:latest:start -->
-**2026-12-22: $3,643.60 (+0.16%)**
+**2026-12-23: $3,623.40 (-0.04%)**
 
-Model: lstm, from the 2026-12-21 close of $3,637.60.
+Model: lstm, from the 2026-12-22 close of $3,624.80.
 
 Backtest: this model doesn't beat the naive "tomorrow = today" forecast; see the backtest section.
 
@@ -31,12 +31,12 @@ Updated automatically each weekday. Interactive version: https://congnguyen46.gi
 
 | Model | Scored | MAE | RMSE | MAPE | MAE vs naive | Direction hit rate |
 |---|---:|---:|---:|---:|---:|---:|
-| v1_linear | 3 | 60.14 | 65.08 | 1.63% | 0.991 | 67% |
-| naive | 3 | 60.70 | 65.66 | 1.64% | 1.000 | — |
-| drift | 3 | 61.06 | 65.63 | 1.65% | 1.006 | 33% |
-| ridge | 3 | 64.54 | 66.46 | 1.75% | 1.063 | 33% |
-| lgbm | 3 | 65.42 | 68.51 | 1.77% | 1.078 | 33% |
-| lstm | 1 | 45.10 | 45.10 | 1.24% | 1.151 | 0% |
+| naive | 4 | 48.73 | 57.22 | 1.32% | 1.000 | — |
+| drift | 4 | 49.25 | 57.26 | 1.33% | 1.011 | 25% |
+| v1_linear | 4 | 50.32 | 57.32 | 1.36% | 1.033 | 50% |
+| lgbm | 4 | 53.01 | 59.85 | 1.44% | 1.088 | 25% |
+| ridge | 4 | 53.09 | 58.31 | 1.44% | 1.090 | 25% |
+| lstm | 2 | 31.95 | 34.55 | 0.88% | 1.229 | 0% |
 <!-- goldpred:latest:end -->
 
 ## Backtest
