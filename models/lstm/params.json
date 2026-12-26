@@ -8,5 +8,5 @@
   "val_fraction": 0.1,
   "n_features": 41,
   "epochs_trained": 6,
-  "best_val_loss": 2.3407251834869385
+  "best_val_loss": 2.303201675415039
 }
